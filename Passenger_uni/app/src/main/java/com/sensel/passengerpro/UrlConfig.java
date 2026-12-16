@@ -11,7 +11,7 @@ public class UrlConfig {
      * In Production: Update this to your live HTTPS domain (e.g., "https://passengerapi.sensel.in/api/").
      * In Local Testing: Points to the local development server via ADB reverse port forwarding.
      */
-    public static String REST_BASE_URL = "http://127.0.0.1:5000/api/";
+    public static String REST_BASE_URL = "http://127.0.0.1:5228/api/";
 
     /**
      * Security & Authentication Headers:
