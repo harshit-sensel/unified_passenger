@@ -111,6 +111,10 @@ string GenerateJwtToken(string userId, string mobileNo)
     return tokenHandler.WriteToken(token);
 }
 
+// Legacy timezone offset helper (matches XmlDB.cs GetTimeZoneDiff: 19800s = +05:30 IST)
+static int GetTimeZoneDiff() => 19800;
+static DateTime GetIstNow() => DateTime.SpecifyKind(DateTime.UtcNow.AddSeconds(GetTimeZoneDiff()), DateTimeKind.Unspecified);
+
 // -------------------------------------------------------------
 // ALL 21 ENDPOINTS (100% EXACT MATCH FROM SenselWebService & SenselRestService)
 // -------------------------------------------------------------
@@ -454,8 +458,9 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
                 return Results.Ok("0");
             }
 
-            string sqlTagout = "UPDATE psngr_tag SET TagOutTime = NOW(), TagOutIMEI = @Imei, TagOutLat = @Lat, TagOutLng = @Lng, TagOutOMR = @Omr, TagOut_OdometerPhoto = @TagoutOdometerPhoto WHERE Id = @TagId;";
+            string sqlTagout = "UPDATE psngr_tag SET TagOutTime = @NowIst, TagOutIMEI = @Imei, TagOutLat = @Lat, TagOutLng = @Lng, TagOutOMR = @Omr, TagOut_OdometerPhoto = @TagoutOdometerPhoto WHERE Id = @TagId;";
             await connection.ExecuteAsync(sqlTagout, new {
+                NowIst = GetIstNow(),
                 TagId = maxId,
                 Imei = request.Imei ?? "",
                 Lat = decimal.TryParse(request.Lat, out decimal tlt) ? tlt : (decimal?)null,
@@ -544,7 +549,7 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
             INSERT INTO psngr_tag 
                 (PsngrId, VehicleId, DriverId, TagInTime, TagInIMEI, TagInLat, TagInLng, TagInOMR, WFM_ID, WFM_Task, PTW_Number, Manual, DriverDetails, DriverImage, TowerName, TagIn_VehiclePhoto, TagIn_OdometerPhoto, TagOut_OdometerPhoto, AccountId, GroupId)
             VALUES 
-                (@PsngrId, @VehicleId, @DriverId, NOW(), @Imei, @Lat, @Lng, @Omr, @Wfmid, @WfmTask, @Ptw, @Manual, @DriverDetails, @DriverImage, @TowerName, @Vehiclephoto, @TaginOdometerPhoto, @TagoutOdometerPhoto,
+                (@PsngrId, @VehicleId, @DriverId, @NowIst, @Imei, @Lat, @Lng, @Omr, @Wfmid, @WfmTask, @Ptw, @Manual, @DriverDetails, @DriverImage, @TowerName, @Vehiclephoto, @TaginOdometerPhoto, @TagoutOdometerPhoto,
                  IFNULL((SELECT AccountId FROM psngr_info WHERE PsngrId = @PsngrId LIMIT 1), 0),
                  IFNULL((SELECT MIN(GroupId) FROM vehiclesgroupsmap WHERE REPLACE(VehicleId, ' ', '') = REPLACE(@VehicleId, ' ', '')), 0));
             SELECT LAST_INSERT_ID();";
@@ -552,6 +557,7 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
         string cleanVehicleId = (request.VehicleId ?? "").Replace("\"", "").Trim();
 
         int tagId = await connection.ExecuteScalarAsync<int>(sqlTag, new {
+            NowIst = GetIstNow(),
             PsngrId = pId,
             VehicleId = cleanVehicleId,
             DriverId = dId,
@@ -620,8 +626,8 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
                     if (subj.Length > 50) subj = subj.Substring(0, 50);
                     string info = $"{cleanVehicleId}({driverName}) is Failed in Passenger Checklist,WFM ID:{wfmId} PTW:{request.Ptw ?? ""}<br/>Passenger Name:{psngrName}({empId}) - {psngrMobile}";
                     string tnSql = @"INSERT INTO transporternotification (Loginid, Subject, Info, Datetime, IsNotified, Notifiedtime, Priority) 
-                                     VALUES (@LoginId, @Subject, @Info, NOW(), 0, NULL, 1);";
-                    await connection.ExecuteAsync(tnSql, new { LoginId = loginId, Subject = subj, Info = info });
+                                     VALUES (@LoginId, @Subject, @Info, @NowIst, 0, NULL, 1);";
+                    await connection.ExecuteAsync(tnSql, new { LoginId = loginId, Subject = subj, Info = info, NowIst = GetIstNow() });
                 }
                 else
                 {
@@ -629,8 +635,8 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
                     if (subj.Length > 50) subj = subj.Substring(0, 50);
                     string info = $"{cleanVehicleId}({driverName}) is Success in Passenger Checklist,WFM ID:{wfmId} PTW:{request.Ptw ?? ""}<br/>Passenger Name:{psngrName}({empId}) - {psngrMobile}";
                     string tnSql = @"INSERT INTO transporternotification (Loginid, Subject, Info, Datetime, IsNotified, Notifiedtime, Priority) 
-                                     VALUES (@LoginId, @Subject, @Info, NOW(), 0, NULL, 0);";
-                    await connection.ExecuteAsync(tnSql, new { LoginId = loginId, Subject = subj, Info = info });
+                                     VALUES (@LoginId, @Subject, @Info, @NowIst, 0, NULL, 0);";
+                    await connection.ExecuteAsync(tnSql, new { LoginId = loginId, Subject = subj, Info = info, NowIst = GetIstNow() });
                 }
 
                 if (dId == 0)
@@ -639,8 +645,8 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
                     if (subjNc.Length > 50) subjNc = subjNc.Substring(0, 50);
                     string infoNc = $"{cleanVehicleId} is assigned to non compliance driver. Driver Details -{request.DriverDetails ?? ""}";
                     string tnSqlNc = @"INSERT INTO transporternotification (Loginid, Subject, Info, Datetime, IsNotified, Notifiedtime, Priority) 
-                                       VALUES (@LoginId, @Subject, @Info, NOW(), 0, NULL, 1);";
-                    await connection.ExecuteAsync(tnSqlNc, new { LoginId = loginId, Subject = subjNc, Info = infoNc });
+                                       VALUES (@LoginId, @Subject, @Info, @NowIst, 0, NULL, 1);";
+                    await connection.ExecuteAsync(tnSqlNc, new { LoginId = loginId, Subject = subjNc, Info = infoNc, NowIst = GetIstNow() });
                 }
             }
             catch (Exception exNotification)
@@ -671,9 +677,11 @@ app.MapPost("/api/alerts/panic", async (PanicAlertRequest request) =>
         string cleanId = (request.Id ?? "").Trim();
         string cleanType = (request.Type ?? "Passenger").Trim();
 
+        DateTime istNow = GetIstNow();
+
         // 1. Insert into panic_alerts table
-        string sql = "INSERT INTO panic_alerts (VehicleId, `Timestamp`, From_Type, From_Id) VALUES (@VehicleId, NOW(), @Type, @Id);";
-        await connection.ExecuteAsync(sql, new { Id = cleanId, VehicleId = cleanVehicleId, Type = cleanType });
+        string sql = "INSERT INTO panic_alerts (VehicleId, `Timestamp`, From_Type, From_Id) VALUES (@VehicleId, @NowIst, @Type, @Id);";
+        await connection.ExecuteAsync(sql, new { Id = cleanId, VehicleId = cleanVehicleId, Type = cleanType, NowIst = istNow });
 
         // 2. Fetch Passenger & Account Details (Joined with regioninfo like legacy XmlDB.cs Line 43685)
         string psngrSql = @"SELECT p.PsngrName, p.MobileNo, p.AccountId, ri.RegionName 
@@ -700,8 +708,8 @@ app.MapPost("/api/alerts/panic", async (PanicAlertRequest request) =>
         if (subjectStr.Length > 50) subjectStr = subjectStr.Substring(0, 50);
         string infoStr = $"Passenger travelling in {cleanVehicleId} pressed panic button.<br/>Name:{psngrName} {psngrRegion}<br/>MobileNo:{psngrMobile}";
         string tnSql = @"INSERT INTO transporternotification (Loginid, Subject, Info, Datetime, IsNotified, Notifiedtime, Priority) 
-                         VALUES (@LoginId, @Subject, @Info, NOW(), 0, NULL, 1);";
-        await connection.ExecuteAsync(tnSql, new { LoginId = loginId, Subject = subjectStr, Info = infoStr });
+                         VALUES (@LoginId, @Subject, @Info, @NowIst, 0, NULL, 1);";
+        await connection.ExecuteAsync(tnSql, new { LoginId = loginId, Subject = subjectStr, Info = infoStr, NowIst = istNow });
 
         // 5. Query Account Configuration for Panic Alerts
         bool panicEmailEnabled = true;
@@ -758,7 +766,7 @@ app.MapPost("/api/alerts/panic", async (PanicAlertRequest request) =>
                     "Best Regards,\nSensel Telematics Safety Desk\n" +
                     "===========================================================================",
                     configuredEmails, $"{cleanVehicleId}-Passenger pressed Panic Button {psngrRegion}".Trim(),
-                    psngrName, psngrRegion, psngrMobile, cleanVehicleId, DateTime.Now.ToString("dd/MM/yyyy hh:mm:ss tt"));
+                    psngrName, psngrRegion, psngrMobile, cleanVehicleId, istNow.ToString("dd/MM/yyyy hh:mm:ss tt"));
             }
         }
 
@@ -776,7 +784,7 @@ app.MapPost("/api/alerts/panic", async (PanicAlertRequest request) =>
                 smsPhone = "Assigned Fleet Safety Officer";
             }
 
-            string smsMessage = $"EMERGENCY ALERT: Passenger {psngrName} ({psngrMobile}) travelling in {cleanVehicleId} has pressed the PANIC button at {DateTime.Now:dd/MM/yyyy hh:mm tt}.";
+            string smsMessage = $"EMERGENCY ALERT: Passenger {psngrName} ({psngrMobile}) travelling in {cleanVehicleId} has pressed the PANIC button at {istNow:dd/MM/yyyy hh:mm tt}.";
 
             app.Logger.LogWarning(
                 "\n======================= 🚨 STAGED PANIC SMS ALERT =========================\n" +
@@ -819,8 +827,8 @@ app.MapPost("/api/notifications/read", async (NotificationsReadRequest request) 
     try
     {
         using var connection = new MySqlConnection(connectionString);
-        string sql = "UPDATE psngr_notifications SET IsNotified = 1, NotifiedTime = NOW() WHERE PsngrId = @PsngrId AND IsNotified = 0;";
-        await connection.ExecuteAsync(sql, new { PsngrId = request.PsngrId });
+        string sql = "UPDATE psngr_notifications SET IsNotified = 1, NotifiedTime = @NowIst WHERE PsngrId = @PsngrId AND IsNotified = 0;";
+        await connection.ExecuteAsync(sql, new { PsngrId = request.PsngrId, NowIst = GetIstNow() });
         return Results.Ok("Success");
     }
     catch (Exception ex)
@@ -869,9 +877,10 @@ app.MapPost("/api/logs/activity", async (ActivityLogEntryRequest request) =>
         string appVer = string.IsNullOrWhiteSpace(request.AppVersion) ? "" : request.AppVersion;
         string sql = @"
             INSERT INTO mobileapp_activitylog (MobileNo, AccountId, PackageName, AppVersion, Activity, Latitude, Longitude, CreatedAt)
-            VALUES (@MobileNo, @AccountId, @PackageName, @AppVersion, @Activity, @Latitude, @Longitude, NOW());";
+            VALUES (@MobileNo, @AccountId, @PackageName, @AppVersion, @Activity, @Latitude, @Longitude, @NowIst);";
 
         await connection.ExecuteAsync(sql, new {
+            NowIst = GetIstNow(),
             MobileNo = request.MobileNo,
             AccountId = request.AccountId,
             PackageName = pkgName,
@@ -953,14 +962,15 @@ app.MapPost("/api/logs/error", async (ErrorLogRequest request) =>
     try
     {
         using var connection = new MySqlConnection(connectionString);
+        DateTime istNow = GetIstNow();
         string sql = "INSERT INTO stl_errormessage (ErrorMessage, Timestamp) VALUES (@ErrorMessage, @Timestamp);";
         string timestampStr = string.IsNullOrWhiteSpace(request.DateTime) 
-            ? DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") 
+            ? istNow.ToString("yyyy-MM-dd HH:mm:ss") 
             : request.DateTime;
 
         await connection.ExecuteAsync(sql, new { 
             ErrorMessage = request.Error ?? "Unknown Client Error", 
-            Timestamp = DateTime.Now 
+            Timestamp = istNow 
         });
 
         // Staged Email Logging for DevOps / Support Team
@@ -1097,9 +1107,10 @@ app.MapPost("/api/auth/send-otp", async (OtpAuthenticateRequest request) =>
         {
             string insertSessionSql = @"
                 INSERT INTO otp_sessions (`Type`, userid, MobileNo, OTP, OTP_GeneratedOn, sessionid, AccountId)
-                VALUES ('Passenger', @UserId, @MobileNo, @OTP, NOW(), @SessionId, @AccountId);";
+                VALUES ('Passenger', @UserId, @MobileNo, @OTP, @NowIst, @SessionId, @AccountId);";
 
             await connection.ExecuteAsync(insertSessionSql, new {
+                NowIst = GetIstNow(),
                 UserId = firstUser.PsngrId?.ToString() ?? "",
                 MobileNo = cleanMobile,
                 OTP = otpPin,
@@ -1220,16 +1231,23 @@ app.MapPost("/api/vehicle/gps-check", async (GpsCheckRequest request) =>
         using var connection = new MySqlConnection(connectionString);
 
         // 1. Two-Tier Qualification: psngr_proximity_check in mobileappmenuinroles AND Designation == 'Engineer'
-        var menuCheck = await connection.QueryFirstOrDefaultAsync<string>(
-            @"SELECT m.menukey FROM UsersInRoles ur 
-              JOIN mobileappmenuinroles mr ON ur.RoleId = mr.RoleId 
-              JOIN mobileappmenu m ON mr.MobileAppMenuId = m.Id 
-              WHERE ur.UserId = @SourceId AND m.menukey = 'psngr_proximity_check'",
+        var psngr = await connection.QueryFirstOrDefaultAsync(
+            "SELECT Designation, AccountId FROM psngr_info WHERE PsngrId = @SourceId LIMIT 1",
             new { request.SourceId });
 
-        var psngr = await connection.QueryFirstOrDefaultAsync(
-            "SELECT Designation FROM psngr_info WHERE PsngrId = @SourceId",
-            new { request.SourceId });
+        string? menuCheck = null;
+        if (psngr != null)
+        {
+            menuCheck = await connection.QueryFirstOrDefaultAsync<string>(
+                @"SELECT m.menukey
+                  FROM mobile_app_configurable c
+                  JOIN UsersInRoles ur ON ur.UserId = c.Username
+                  JOIN mobileappmenuinroles mr ON ur.RoleId = mr.RoleId
+                  JOIN mobileappmenu m ON mr.MobileAppMenuId = m.Id
+                  WHERE c.AccountId = @AccountId AND m.menukey = 'psngr_proximity_check'
+                  LIMIT 1",
+                new { AccountId = Convert.ToInt32(psngr.AccountId) });
+        }
 
         bool hasProximityMenu = (menuCheck != null);
         bool isEngineer = (psngr?.Designation?.ToString().Trim().Equals("Engineer", StringComparison.OrdinalIgnoreCase) == true);
@@ -1247,7 +1265,7 @@ app.MapPost("/api/vehicle/gps-check", async (GpsCheckRequest request) =>
 
         if (vehData == null)
         {
-            return Results.Ok("Block@&@No update of vehicle is available within the system@&@0");
+            return Results.Ok("Allow@&@No update of vehicle is available within the system@&@0");
         }
 
         DateTime vehLastUpdt = Convert.ToDateTime(vehData.timestamp);
@@ -1258,9 +1276,10 @@ app.MapPost("/api/vehicle/gps-check", async (GpsCheckRequest request) =>
 
         string status = "Block";
         string remarks = "";
+        DateTime istNow = GetIstNow();
 
         // 3. Check 30-minute freshness and 300-meter range
-        if ((DateTime.Now - vehLastUpdt).TotalMinutes <= 30)
+        if ((istNow - vehLastUpdt).TotalMinutes <= 30)
         {
             double distMeters = ComputeDistance(mobLat, mobLng, vehLat, vehLng);
             if (distMeters <= 300)
@@ -1290,7 +1309,7 @@ app.MapPost("/api/vehicle/gps-check", async (GpsCheckRequest request) =>
             new {
                 Source = request.Source ?? "Passenger",
                 SourceId = sourceIdInt,
-                DateTime = DateTime.Now,
+                DateTime = istNow,
                 MobileLat = (decimal)mobLat,
                 MobileLng = (decimal)mobLng,
                 VehicleId = request.VehicleId,
@@ -1337,9 +1356,10 @@ app.MapPost("/api/vehicle/proximity-check", async (ProximityCheckRequest request
 
         string status = "Block";
         string remarks = "";
+        DateTime istNow = GetIstNow();
 
         // 2. Check freshness and distance against dynamic thresholds
-        if ((DateTime.Now - vehLastUpdt).TotalMinutes <= timeThreshold)
+        if ((istNow - vehLastUpdt).TotalMinutes <= timeThreshold)
         {
             double distMeters = ComputeDistance(mobLat, mobLng, vehLat, vehLng);
             if (distMeters <= distThreshold)
@@ -1376,7 +1396,7 @@ app.MapPost("/api/vehicle/proximity-check", async (ProximityCheckRequest request
             new {
                 Source = request.Source ?? "Passenger",
                 SourceId = sourceIdInt,
-                DateTime = DateTime.Now,
+                DateTime = istNow,
                 MobileLat = (decimal)mobLat,
                 MobileLng = (decimal)mobLng,
                 VehicleId = request.VehicleId,
@@ -1424,14 +1444,14 @@ app.MapGet("/api/vehicle/position", async (string psngrID, string vehicleId) =>
                 truckId AS VehicleID, 
                 IFNULL(Latitude, '0.0') AS LAt, 
                 IFNULL(Longitude, '0.0') AS longi, 
-                DATE_FORMAT(IFNULL(timestamp, NOW()), '%d %b %y, %h:%i:%s %p') AS DateTime, 
+                DATE_FORMAT(IFNULL(timestamp, @NowIst), '%d %b %y, %h:%i:%s %p') AS DateTime, 
                 '0' AS Speed,
                 'Location Not Available' AS Location, 
                 'VI' AS remarks 
             FROM vehiclepositiontxt 
             WHERE REPLACE(truckId, ' ', '') = REPLACE(@VehicleId, ' ', '') 
             LIMIT 1;";
-        var dt = await connection.QueryAsync(sql, new { VehicleId = vehicleId });
+        var dt = await connection.QueryAsync(sql, new { VehicleId = vehicleId, NowIst = GetIstNow() });
         return Results.Ok(dt.Any() ? dt : "No Data");
     }
     catch (Exception ex)

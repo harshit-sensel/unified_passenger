@@ -508,18 +508,6 @@ public class MainActivity extends BaseActivity {
                                 icons.add(android.R.drawable.ic_menu_agenda);
                             }
                             break;
-                        case "psngr_proximity_check":
-                            if (!labels.contains("Proximity Check")) {
-                                labels.add("Proximity Check");
-                                icons.add(android.R.drawable.ic_menu_compass);
-                            }
-                            break;
-                        case "psngr_vehicle_change":
-                            if (!labels.contains("Change Vehicle")) {
-                                labels.add("Change Vehicle");
-                                icons.add(android.R.drawable.ic_menu_directions);
-                            }
-                            break;
                         case "psngr_home_location":
                             if (!labels.contains("Home Location")) {
                                 labels.add("Home Location");
