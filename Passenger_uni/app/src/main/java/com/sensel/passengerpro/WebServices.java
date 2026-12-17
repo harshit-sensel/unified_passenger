@@ -143,8 +143,11 @@ public class WebServices {
             json.put("Imei", imei);
             json.put("Lat", lat);
             json.put("Lng", lng);
+            json.put("Manual", manual);
             json.put("DriverDetails", driverDetails);
             json.put("Omr", omr);
+            json.put("Gpscheckid", gpscheckid);
+            json.put("GpsReason", gpsReason);
             json.put("DriverImage", driverImage);
             json.put("TowerName", towerName);
             json.put("Vehiclephoto", vehiclephoto);
