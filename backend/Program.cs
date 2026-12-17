@@ -1443,15 +1443,20 @@ app.MapGet("/api/vehicle/position", async (string psngrID, string vehicleId) =>
         using var connection = new MySqlConnection(connectionString);
         string sql = @"
             SELECT 
-                truckId AS VehicleID, 
-                IFNULL(Latitude, '0.0') AS LAt, 
-                IFNULL(Longitude, '0.0') AS longi, 
-                DATE_FORMAT(IFNULL(timestamp, @NowIst), '%d %b %y, %h:%i:%s %p') AS DateTime, 
-                '0' AS Speed,
-                'Location Not Available' AS Location, 
-                'VI' AS remarks 
-            FROM vehiclepositiontxt 
-            WHERE REPLACE(truckId, ' ', '') = REPLACE(@VehicleId, ' ', '') 
+                vp.truckid AS VehicleID, 
+                IFNULL(vp.Latitude, '0.0') AS LAt, 
+                IFNULL(vp.Longitude, '0.0') AS longi, 
+                DATE_FORMAT(IFNULL(vp.timestamp, @NowIst), '%d %b %y, %h:%i:%s %p') AS DateTime, 
+                CAST(IFNULL(l.speed, 0) AS CHAR) AS Speed,
+                IFNULL(NULLIF(TRIM(vp.positiontxt), ''), 'Location Not Available') AS Location, 
+                CASE 
+                    WHEN IFNULL(l.speed, 0) > 0 THEN 'Vehicle Moving'
+                    WHEN IFNULL(l.stop, 0) = 1 THEN 'Vehicle Halted'
+                    ELSE 'Vehicle Idling'
+                END AS remarks 
+            FROM vehiclepositiontxt vp
+            LEFT JOIN lastupdtdata l ON REPLACE(l.truckid, ' ', '') = REPLACE(vp.truckid, ' ', '')
+            WHERE REPLACE(vp.truckid, ' ', '') = REPLACE(@VehicleId, ' ', '') 
             LIMIT 1;";
         var dt = await connection.QueryAsync(sql, new { VehicleId = vehicleId, NowIst = GetIstNow() });
         return Results.Ok(dt.Any() ? dt : "No Data");
