@@ -60,11 +60,11 @@ public class AlarmService extends Service {
                 if (isSchoolBusTracking) {
                     String psngrId = appConstants.getShrdPrefValByKeyWithTag(getApplicationContext(), "passengerinfo", "PsngrId");
                     String result = webServices.GetPsngrNotifications(psngrId);
-                    if (result != "") {
+                    if (result != null && result.trim().startsWith("[")) {
                         try {
                             int latest_index = -1;
                             final JSONArray jArr = new JSONArray(result);
-                            for (int j = 0; j <= jArr.length(); j++) {
+                            for (int j = 0; j < jArr.length(); j++) {
                                 JSONObject data = jArr.getJSONObject(j);
                                 if (!Boolean.valueOf(data.getString("IsNotified"))) {
                                     latest_index = j;
