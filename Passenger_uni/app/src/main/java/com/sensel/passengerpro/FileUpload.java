@@ -141,16 +141,17 @@ public class FileUpload {
             e.printStackTrace();
         }
 
-        FileOutputStream out = null;
-        String filename = getFilename();
+        if (scaledBitmap == null) {
+            return filePath;
+        }
 
-        try {
-            out = new FileOutputStream(filename);
-//          write the compressed bitmap at the destination specified by filename.
+        String filename = getFilename(filePath);
+        try (FileOutputStream out = new FileOutputStream(filename)) {
+            // Write the compressed bitmap at the destination specified by filename.
             scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 91, out);
-
-        } catch (FileNotFoundException e) {
+        } catch (IOException e) {
             e.printStackTrace();
+            return filePath;
         }
 
         return filename;
@@ -158,19 +159,29 @@ public class FileUpload {
     }
 
     public String getFilename() {
-        File file = new File(
-                Environment
-                        .getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                Config.IMAGE_DIRECTORY_NAME);
-        // File file = new File(Environment.getExternalStorageDirectory().getPath(), "MyFolder/Images");
-        if (!file.exists()) {
-            file.mkdirs();
+        return getFilename(null);
+    }
+
+    private String getFilename(String sourceImagePath) {
+        File dir = null;
+        if (sourceImagePath != null && !sourceImagePath.isEmpty()) {
+            File parent = new File(sourceImagePath).getParentFile();
+            if (parent != null && (parent.exists() || parent.mkdirs())) {
+                dir = parent;
+            }
         }
-        String uriSting = (file.getAbsolutePath() + "/Counseling_" + System.currentTimeMillis() + ".jpg");
-
-        uriSting = (file.getAbsolutePath() + "/Checklist_" + System.currentTimeMillis() + ".jpg");
-        return uriSting;
-
+        if (dir == null && MainActivity.context != null) {
+            dir = MainActivity.context.getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+        }
+        if (dir == null) {
+            dir = new File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    Config.IMAGE_DIRECTORY_NAME);
+        }
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        return dir.getAbsolutePath() + "/Checklist_" + System.currentTimeMillis() + ".jpg";
     }
 
     public int calculateInSampleSize(BitmapFactory.Options options, int reqWidth, int reqHeight) {

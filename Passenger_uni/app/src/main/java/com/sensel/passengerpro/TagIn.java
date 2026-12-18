@@ -101,6 +101,8 @@ public class TagIn extends BaseActivity {
     private static final int MY_PERMISSIONS_REQUEST_READ_CONTACTS = 100;
     private static final int MY_PERMISSIONS_REQUEST_READ_LOCATION = 101;
     private static final int MY_PERMISSIONS_REQUEST_CAMERA = 102;
+    private CheckListDesign pendingCameraAdapter = null;
+    private int pendingCameraPosition = -1;
 
     private static final int CAMERA_CAPTURE_IMAGE_REQUEST_CODE = 100;
     private static final int MY_PERMISSIONS_REQUEST_STORAGE = 103;
@@ -392,13 +394,6 @@ public class TagIn extends BaseActivity {
                                                                                                         ActivityCompat.requestPermissions(TagIn.this,
                                                                                                                 new String[]{Manifest.permission.CAMERA},
                                                                                                                 MY_PERMISSIONS_REQUEST_CAMERA);
-                                                                                                    } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
-                                                                                                            ContextCompat.checkSelfPermission(TagIn.this,
-                                                                                                                    Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                                                                                                        // Only request WRITE_EXTERNAL_STORAGE for Android versions below 13
-                                                                                                        ActivityCompat.requestPermissions(TagIn.this,
-                                                                                                                new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                                                                                                                MY_PERMISSIONS_REQUEST_STORAGE);
                                                                                                     }
                                                                                                     else
                                                                                                         InsertTaging(capturedWfmTask, capturedWfmId, capturedPtw);
@@ -535,64 +530,20 @@ public class TagIn extends BaseActivity {
                 }
             }
         }).start();
-        if (Build.VERSION.SDK_INT >= 23) {
-            if (ContextCompat.checkSelfPermission(TagIn.this,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED) {
-
-                ActivityCompat.requestPermissions(TagIn.this,
-                        new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                        MY_PERMISSIONS_REQUEST_STORAGE);
-            }
-            else if (ContextCompat.checkSelfPermission(TagIn.this,
-                    Manifest.permission.CAMERA)
-                    != PackageManager.PERMISSION_GRANTED) {
-
-                ActivityCompat.requestPermissions(TagIn.this,
-                        new String[]{Manifest.permission.CAMERA},
-                        MY_PERMISSIONS_REQUEST_CAMERA);
-            }
-            // isCameraEnabled =  handlePermissions(Manifest.permission.CAMERA, MY_PERMISSIONS_REQUEST_CAMERA  );
+        if (ContextCompat.checkSelfPermission(TagIn.this, Manifest.permission.CAMERA)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(TagIn.this,
+                    new String[]{Manifest.permission.CAMERA},
+                    MY_PERMISSIONS_REQUEST_CAMERA);
         }
-        if (Build.VERSION.SDK_INT <= 32) {
-            if (ContextCompat.checkSelfPermission(TagIn.this,
-                    Manifest.permission.CAMERA)
-                    != PackageManager.PERMISSION_GRANTED) {
+    }
 
-                ActivityCompat.requestPermissions(TagIn.this,
-                        new String[]{Manifest.permission.CAMERA},
-                        MY_PERMISSIONS_REQUEST_CAMERA);
-            } else if (ContextCompat.checkSelfPermission(TagIn.this,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(TagIn.this,
-                        new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                        MY_PERMISSIONS_REQUEST_STORAGE);
-            } else if (ContextCompat.checkSelfPermission(TagIn.this,
-                    Manifest.permission.READ_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(TagIn.this,
-                        new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},
-                        MY_PERMISSIONS_REQUEST_STORAGE);
-            } /*else {
-                        //captureImage();
-                        dispatchTakePictureIntent();
-                    }*/
-        }
-        else{
-            if (ContextCompat.checkSelfPermission(TagIn.this,
-                    Manifest.permission.CAMERA)
-                    != PackageManager.PERMISSION_GRANTED) {
-
-                ActivityCompat.requestPermissions(TagIn.this,
-                        new String[]{Manifest.permission.CAMERA},
-                        MY_PERMISSIONS_REQUEST_CAMERA);
-            } /*else {
-                        //captureImage();
-                        dispatchTakePictureIntent();
-                    }
-*/
-        }
+    public void requestCameraForChecklistItem(CheckListDesign adapter, int position) {
+        this.pendingCameraAdapter = adapter;
+        this.pendingCameraPosition = position;
+        ActivityCompat.requestPermissions(TagIn.this,
+                new String[]{Manifest.permission.CAMERA},
+                MY_PERMISSIONS_REQUEST_CAMERA);
     }
 
     @Override
@@ -967,82 +918,22 @@ public class TagIn extends BaseActivity {
             // other 'case' lines to check for other
             // permissions this app might request
             case MY_PERMISSIONS_REQUEST_CAMERA: {
-                // If request is cancelled, the result arrays are empty.
-
                 if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    if (ContextCompat.checkSelfPermission(this,
-                            Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                            != PackageManager.PERMISSION_GRANTED) {
-
-                        ActivityCompat.requestPermissions(this,
-                                new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                                MY_PERMISSIONS_REQUEST_STORAGE);
-                    } else {
-                        //dispatchTakePictureIntent();
+                    if (pendingCameraAdapter != null && pendingCameraPosition >= 0) {
+                        CheckListDesign adapter = pendingCameraAdapter;
+                        int pos = pendingCameraPosition;
+                        pendingCameraAdapter = null;
+                        pendingCameraPosition = -1;
+                        adapter.dispatchTakePictureIntent(pos);
                     }
+                } else {
+                    pendingCameraAdapter = null;
+                    pendingCameraPosition = -1;
+                    Toast.makeText(getApplicationContext(), "Camera permission is needed to capture checklist photos", Toast.LENGTH_SHORT).show();
                 }
-                    /*else {
-
-                        final AlertDialog ad = new AlertDialog.Builder(this).create();
-                        ad.setTitle("Permission Need");
-                        ad.setMessage("CAMERA permission is mandatory to run app.");
-                        ad.setButton(DialogInterface.BUTTON_POSITIVE, "OK", new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface dialog, int which) {
-                                dialog.dismiss();
-                            }
-                        });
-                        ad.show();
-                    }*/
-
-                return;
-            }
-            case MY_PERMISSIONS_REQUEST_STORAGE: {
-                // If request is cancelled, the result arrays are empty.
-
-                if (ContextCompat.checkSelfPermission(this,
-                        Manifest.permission.CAMERA)
-                        != PackageManager.PERMISSION_GRANTED) {
-
-                    ActivityCompat.requestPermissions(this,
-                            new String[]{Manifest.permission.CAMERA},
-                            MY_PERMISSIONS_REQUEST_CAMERA);
-                } //else
-                //dispatchTakePictureIntent();
-                //  captureImage();
-
                 return;
             }
         }
-    }
-    private static File getOutputMediaFile(int type) {
-
-        // External sdcard location
-        File mediaStorageDir = new File(
-                Environment
-                        .getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                Config.IMAGE_DIRECTORY_NAME);
-
-        // Create the storage directory if it does not exist
-        if (!mediaStorageDir.exists()) {
-            if (!mediaStorageDir.mkdirs()) {
-                Log.d(TagIn.class.getSimpleName(), "Oops! Failed create "
-                        + Config.IMAGE_DIRECTORY_NAME + " directory");
-                return null;
-            }
-        }
-
-        // Create a media file name
-        String timeStamp = new SimpleDateFormat("yyyyMMdd_HHmmss",
-                Locale.getDefault()).format(new Date());
-        File mediaFile;
-        if (type == MEDIA_TYPE_IMAGE) {
-            mediaFile = new File(mediaStorageDir.getPath() + File.separator
-                    + "IMG_" + timeStamp + ".jpg");
-        } else {
-            return null;
-        }
-
-        return mediaFile;
     }
     @Override
     public void onBackPressed() {

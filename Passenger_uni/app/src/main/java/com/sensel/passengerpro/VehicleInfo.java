@@ -22,6 +22,7 @@ import android.os.StrictMode;
 import android.provider.MediaStore;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.view.ContextThemeWrapper;
@@ -95,6 +96,7 @@ public class VehicleInfo extends BaseActivity {
     AppConstants appConstants=new AppConstants();
     WebServices webServices=new WebServices();
     Uri fileUri;
+    String capturedPhotoPath = null;
     private static final int MY_PERMISSIONS_REQUEST_READ_CONTACTS = 100;
     private static final int MY_PERMISSIONS_REQUEST_READ_LOCATION = 101;
     private static final int MY_PERMISSIONS_REQUEST = 102;
@@ -508,18 +510,7 @@ public class VehicleInfo extends BaseActivity {
     }
 
     public void onClick(View v) {
-        // capture picture
-        //driver_image=(ImageView) findViewById(v.getId());
-
         if (ContextCompat.checkSelfPermission(VehicleInfo.this,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-
-            ActivityCompat.requestPermissions(VehicleInfo.this,
-                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    MY_PERMISSIONS_REQUEST);
-        }
-        else if (ContextCompat.checkSelfPermission(VehicleInfo.this,
                 Manifest.permission.CAMERA)
                 != PackageManager.PERMISSION_GRANTED) {
 
@@ -531,59 +522,58 @@ public class VehicleInfo extends BaseActivity {
             captureImage();
         }
     }
-    private void captureImage() {
-        StrictMode.VmPolicy.Builder builder = new StrictMode.VmPolicy.Builder();
-        StrictMode.setVmPolicy(builder.build());
-        Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+    private File getAppPicturesDir() {
+        File baseDir = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+        if (baseDir == null) {
+            baseDir = getFilesDir();
+        }
+        File mediaStorageDir = new File(baseDir, UrlConfig.IMAGE_DIRECTORY_NAME);
+        if (!mediaStorageDir.exists() && !mediaStorageDir.mkdirs()) {
+            Log.d(VehicleInfo.class.getSimpleName(), "Failed to create "
+                    + UrlConfig.IMAGE_DIRECTORY_NAME + " directory");
+            return null;
+        }
+        return mediaStorageDir;
+    }
 
-        fileUri = getOutputMediaFileUri(1);
+    private void captureImage() {
+        Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        File mediaFile = getOutputMediaFile(MEDIA_TYPE_IMAGE);
+        if (mediaFile == null) {
+            Toast.makeText(getApplicationContext(), "Unable to create image file", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        capturedPhotoPath = mediaFile.getAbsolutePath();
+        fileUri = FileProvider.getUriForFile(
+                VehicleInfo.this,
+                getApplicationContext().getPackageName() + ".provider",
+                mediaFile);
 
         intent.putExtra(MediaStore.EXTRA_OUTPUT, fileUri);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
 
         // start the image capture Intent
         startActivityForResult(intent, CAMERA_CAPTURE_IMAGE_REQUEST_CODE);
     }
 
-    public Uri getOutputMediaFileUri(int type) {
-        return Uri.fromFile(getOutputMediaFile(type));
-    }
-
-    private static File getOutputMediaFile(int type) {
-
-        // External sdcard location
-        File mediaStorageDir = new File(
-                Environment
-                        .getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                "PassengerApp");
-
-        // Create the storage directory if it does not exist
-        if (!mediaStorageDir.exists()) {
-            if (!mediaStorageDir.mkdirs()) {
-                Log.d(VehicleInfo.class.getSimpleName(),"Oops! Failed create "
-                        + UrlConfig.IMAGE_DIRECTORY_NAME + " directory");
-                return null;
-            }
-        }
-
-        // Create a media file name
-        String timeStamp = new SimpleDateFormat("yyyyMMdd_HHmmss",
-                Locale.getDefault()).format(new Date());
-        File mediaFile;
-        if (type == MEDIA_TYPE_IMAGE) {
-            mediaFile = new File(mediaStorageDir.getPath() + File.separator
-                    + "IMG_" + timeStamp + ".jpg");
-        } else {
+    private File getOutputMediaFile(int type) {
+        File mediaStorageDir = getAppPicturesDir();
+        if (mediaStorageDir == null || type != MEDIA_TYPE_IMAGE) {
             return null;
         }
 
-        return mediaFile;
+        String timeStamp = new SimpleDateFormat("yyyyMMdd_HHmmss",
+                Locale.getDefault()).format(new Date());
+        return new File(mediaStorageDir.getPath() + File.separator
+                + "IMG_" + timeStamp + ".jpg");
     }
 
     private void launchUploadActivity(boolean isImage){
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize =2; //1/2 of original size
-        //driver_image.setImageBitmap(BitmapFactory.decodeFile(fileUri.getPath(),options));
-        dir_path=compressImage( fileUri.getPath());
+        if (capturedPhotoPath != null && !capturedPhotoPath.isEmpty()) {
+            dir_path = compressImage(capturedPhotoPath);
+        } else if (fileUri != null && fileUri.getPath() != null) {
+            dir_path = compressImage(fileUri.getPath());
+        }
     }
 
     public String compressImage(String imageUri) {
@@ -690,16 +680,20 @@ public class VehicleInfo extends BaseActivity {
             e.printStackTrace();
         }
 
-        FileOutputStream out = null;
+        if (scaledBitmap == null) {
+            return filePath;
+        }
+
         String filename = getFilename();
+        if (filename == null) {
+            return filePath;
+        }
 
-        try {
-            out = new FileOutputStream(filename);
-//          write the compressed bitmap at the destination specified by filename.
+        try (FileOutputStream out = new FileOutputStream(filename)) {
             scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 91, out);
-
-        } catch (FileNotFoundException e) {
+        } catch (IOException e) {
             e.printStackTrace();
+            return filePath;
         }
 
         return filename;
@@ -707,17 +701,11 @@ public class VehicleInfo extends BaseActivity {
     }
 
     public String getFilename() {
-        File file = new File(
-                Environment
-                        .getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                UrlConfig.IMAGE_DIRECTORY_NAME);
-        // File file = new File(Environment.getExternalStorageDirectory().getPath(), "MyFolder/Images");
-        if (!file.exists()) {
-            file.mkdirs();
+        File dir = getAppPicturesDir();
+        if (dir == null) {
+            return null;
         }
-        String uriSting = (file.getAbsolutePath() + "/Psngr_" + System.currentTimeMillis() + ".jpg");
-        return uriSting;
-
+        return dir.getAbsolutePath() + "/Psngr_" + System.currentTimeMillis() + ".jpg";
     }
 
     public int calculateInSampleSize(BitmapFactory.Options options, int reqWidth, int reqHeight) {
@@ -857,7 +845,7 @@ public class VehicleInfo extends BaseActivity {
                 // If request is cancelled, the result arrays are empty.
                 if (grantResults.length > 0
                         && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-
+                    captureImage();
                 } else {
 
                     final AlertDialog ad = new AlertDialog.Builder(this).create();

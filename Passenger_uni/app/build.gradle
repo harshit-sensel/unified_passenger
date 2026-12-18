@@ -5,7 +5,7 @@ android {
 
     defaultConfig {
         applicationId "com.sensel.passenger"
-        minSdkVersion 21
+        minSdkVersion 24
         multiDexEnabled true
         targetSdkVersion 36
         versionCode 1

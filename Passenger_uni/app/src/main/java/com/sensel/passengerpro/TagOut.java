@@ -185,71 +185,10 @@ public class TagOut extends BaseActivity {
         imageView.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (Build.VERSION.SDK_INT >= 23) {
-                    if (ContextCompat.checkSelfPermission(TagOut.this,
-                            Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                            != PackageManager.PERMISSION_GRANTED) {
-
-                        ActivityCompat.requestPermissions(TagOut.this,
-                                new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                                MY_PERMISSIONS_REQUEST_STORAGE);
-                    }
-                    else if (ContextCompat.checkSelfPermission(TagOut.this,
-                            Manifest.permission.CAMERA)
-                            != PackageManager.PERMISSION_GRANTED) {
-
-                        ActivityCompat.requestPermissions(TagOut.this,
-                                new String[]{Manifest.permission.CAMERA},
-                                MY_PERMISSIONS_REQUEST_CAMERA);
-                    }
-                    // isCameraEnabled =  handlePermissions(Manifest.permission.CAMERA, MY_PERMISSIONS_REQUEST_CAMERA  );
-                }
-                if(isDeviceSupportCamera())
-                {
-                    if(isDeviceSupportCamera()) {
-                        if (Build.VERSION.SDK_INT <= 32) {
-                            if (ContextCompat.checkSelfPermission(TagOut.this,
-                                    Manifest.permission.CAMERA)
-                                    != PackageManager.PERMISSION_GRANTED) {
-
-                                ActivityCompat.requestPermissions(TagOut.this,
-                                        new String[]{Manifest.permission.CAMERA},
-                                        MY_PERMISSIONS_REQUEST_CAMERA);
-                            } else if (ContextCompat.checkSelfPermission(TagOut.this,
-                                    Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                                    != PackageManager.PERMISSION_GRANTED) {
-                                ActivityCompat.requestPermissions(TagOut.this,
-                                        new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                                        MY_PERMISSIONS_REQUEST_STORAGE);
-                            } else if (ContextCompat.checkSelfPermission(TagOut.this,
-                                    Manifest.permission.READ_EXTERNAL_STORAGE)
-                                    != PackageManager.PERMISSION_GRANTED) {
-                                ActivityCompat.requestPermissions(TagOut.this,
-                                        new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},
-                                        MY_PERMISSIONS_REQUEST_STORAGE);
-                            } else {
-                                //captureImage();
-                                dispatchTakePictureIntent();
-                            }
-                        }
-                        else{
-                            if (ContextCompat.checkSelfPermission(TagOut.this,
-                                    Manifest.permission.CAMERA)
-                                    != PackageManager.PERMISSION_GRANTED) {
-
-                                ActivityCompat.requestPermissions(TagOut.this,
-                                        new String[]{Manifest.permission.CAMERA},
-                                        MY_PERMISSIONS_REQUEST_CAMERA);
-                            } else {
-                                //captureImage();
-                                dispatchTakePictureIntent();
-                            }
-
-                        }
-                    }
-                    else
-                        Toast.makeText(getApplicationContext(), "This device not supporting camera", Toast.LENGTH_SHORT).show();
-
+                if (isDeviceSupportCamera()) {
+                    dispatchTakePictureIntent();
+                } else {
+                    Toast.makeText(getApplicationContext(), "This device not supporting camera", Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -417,20 +356,16 @@ public class TagOut extends BaseActivity {
                             getPackageName() + ".provider",
                             photoFile);
                     takePictureIntent.putExtra(MediaStore.EXTRA_OUTPUT, photoURI);
+                    takePictureIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                     startActivityForResult(takePictureIntent, CAPTURE_IMAGE_ACTIVITY_REQUEST_CODE);
                 }
             }
         }
     }
     private boolean isDeviceSupportCamera() {
-        if (getApplicationContext().getPackageManager().hasSystemFeature(
-                PackageManager.FEATURE_CAMERA)) {
-            // this device has a camera
-            return true;
-        } else {
-            // no camera on this device
-            return false;
-        }
+        PackageManager pm = getApplicationContext().getPackageManager();
+        return pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+                || pm.hasSystemFeature(PackageManager.FEATURE_CAMERA);
     }
     // Handle the result of the camera capture
     @Override
@@ -479,45 +414,10 @@ public class TagOut extends BaseActivity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         switch (requestCode) {
             case MY_PERMISSIONS_REQUEST_CAMERA: {
-                // If request is cancelled, the result arrays are empty.
-
                 if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    if (ContextCompat.checkSelfPermission(this,
-                            Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                            != PackageManager.PERMISSION_GRANTED) {
-
-                        ActivityCompat.requestPermissions(this,
-                                new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                                MY_PERMISSIONS_REQUEST_STORAGE);
-                    } else {
-                        dispatchTakePictureIntent();
-                    }
-                }
-                    /*else {
-
-                        final AlertDialog ad = new AlertDialog.Builder(this).create();
-                        ad.setTitle("Permission Need");
-                        ad.setMessage("CAMERA permission is mandatory to run app.");
-                        ad.setButton(DialogInterface.BUTTON_POSITIVE, "OK", new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface dialog, int which) {
-                                dialog.dismiss();
-                            }
-                        });
-                        ad.show();
-                    }*/
-
-                return;
-            }
-            case MY_PERMISSIONS_REQUEST_STORAGE: {
-                // If request is cancelled, the result arrays are empty.
-
-                if (ContextCompat.checkSelfPermission(this,
-                        Manifest.permission.CAMERA)
-                        != PackageManager.PERMISSION_GRANTED) {
-
-                    ActivityCompat.requestPermissions(this,
-                            new String[]{Manifest.permission.CAMERA},
-                            MY_PERMISSIONS_REQUEST_CAMERA);
+                    dispatchTakePictureIntent();
+                } else {
+                    Toast.makeText(getApplicationContext(), "Camera permission is required to capture odometer photo", Toast.LENGTH_SHORT).show();
                 }
                 return;
             }

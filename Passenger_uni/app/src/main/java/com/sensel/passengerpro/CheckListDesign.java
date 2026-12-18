@@ -26,6 +26,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
 import org.json.JSONArray;
@@ -421,7 +422,15 @@ public class CheckListDesign extends ArrayAdapter<String> {
         saveCapturedImage(position, imagePath, null, null);
     }
 
-    private void dispatchTakePictureIntent(int position) {
+    void dispatchTakePictureIntent(int position) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            if (context instanceof TagIn) {
+                ((TagIn) context).requestCameraForChecklistItem(this, position);
+            } else {
+                ActivityCompat.requestPermissions(context, new String[]{Manifest.permission.CAMERA}, 102);
+            }
+            return;
+        }
         AppConstants appConstants = new AppConstants();
         String pId = appConstants.getShrdPrefValByKeyWithTag(context, "passengerinfo", "PsngrId");
         String chkIdStr = (ruleIds != null && position < ruleIds.length) ? ruleIds[position] : String.valueOf(position);
