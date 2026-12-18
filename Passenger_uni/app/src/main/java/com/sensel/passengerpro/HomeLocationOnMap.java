@@ -98,7 +98,7 @@ public class HomeLocationOnMap extends BaseActivity {
                     progressDialog.setMessage("Loading Please wait...");
                     progressDialog.show();
 
-                    WebView myWebView = (WebView) findViewById(R.id.webview);
+                    WebView myWebView = (WebView) findViewById(R.id.map_webview);
                     myWebView.setWebViewClient(
                             new WebViewClient() {
                                 @Override

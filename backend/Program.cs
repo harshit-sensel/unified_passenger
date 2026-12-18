@@ -1,7 +1,10 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Dapper;
 using Microsoft.IdentityModel.Tokens;
 using MySqlConnector;
@@ -147,6 +150,12 @@ static async Task InsertTransporterNotificationsAsync(MySqlConnection connection
 HttpClient adminSmsHttpClient = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
 {
     Timeout = TimeSpan.FromSeconds(15)
+};
+
+// MapmyIndia reverse-geocode HTTP client for legacy GetPositionTxtAsync fallback
+HttpClient geoHttpClient = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
+{
+    Timeout = TimeSpan.FromSeconds(5)
 };
 
 async Task<bool> SendSmsViaAdminServiceAsync(
@@ -1554,14 +1563,197 @@ app.MapPost("/api/vehicle/proximity-check", async (ProximityCheckRequest request
     }
 });
 
-// 24. UpdatePsngrHomeLocation — matches WebServices.java L191
+// Legacy reverse-geocoding helpers (matches XmlDB.cs getPositionTxt L22466, getAccurateDBPositionTxt L22528, getApproxDBPositionTxt L22664, getMMIGeoCodeData L23749)
+static string AppendFormattedSegment(string current, string? value)
+{
+    if (string.IsNullOrWhiteSpace(value)) return current;
+    string next = string.IsNullOrEmpty(current) ? value : current + "," + value;
+    return next.Replace("Unnamed Road", "").Replace("#", "").Replace("'", "").Replace(",,", ",");
+}
+
+static async Task<AddressRow?> FindNearestAddressAsync(MySqlConnection connection, double lat, double lon, double delta)
+{
+    string sql = @"
+        SELECT Road, Place, City, District, State, Latitude, Longitude
+        FROM addressesNew
+        WHERE Latitude BETWEEN @MinLat AND @MaxLat
+          AND Longitude BETWEEN @MinLon AND @MaxLon
+        ORDER BY (POW(Latitude - @Lat, 2) + POW((Longitude - @Lon) * COS(RADIANS(@Lat)), 2))
+        LIMIT 1;";
+    return await connection.QueryFirstOrDefaultAsync<AddressRow>(sql, new
+    {
+        MinLat = lat - delta,
+        MaxLat = lat + delta,
+        MinLon = lon - delta,
+        MaxLon = lon + delta,
+        Lat = lat,
+        Lon = lon
+    });
+}
+
+static string FormatDbAddress(AddressRow row, bool isApprox, int direction)
+{
+    string[] fields = { row.Road ?? "", row.Place ?? "", row.City ?? "", row.District ?? "", row.State ?? "" };
+    string[] compassDirections = { "east", "north east", "north", "north west", "west", "south west", "south", "south east" };
+    string positionTxt = isApprox ? "near " : "";
+    string comma = "";
+    bool hasAnchor = false;
+
+    for (int j = 0; j < fields.Length; j++)
+    {
+        if (string.IsNullOrEmpty(fields[j])) continue;
+
+        if (!isApprox && j == 1 && Regex.IsMatch(fields[1], @".*&.*@.*@.*"))
+        {
+            string[] fragments = fields[1].Split('&');
+            if (!string.IsNullOrEmpty(fragments[0]))
+            {
+                positionTxt += comma + fragments[0];
+                comma = ", ";
+            }
+            int closestAnchorDist = int.MaxValue, closestAnchorDir = -1;
+            int milestoneDist = int.MaxValue;
+            string? closestAnchor = null, milestoneAnchor = null;
+
+            for (int i = 1; i < fragments.Length; i++)
+            {
+                string[] parts = fragments[i].Split('@');
+                if (parts.Length != 3 || !int.TryParse(parts[1], out int dist) || !int.TryParse(parts[0], out int dir)) continue;
+                if (dist < closestAnchorDist) { closestAnchorDist = dist; closestAnchorDir = dir; closestAnchor = parts[2]; }
+                if (direction >= 0 && Math.Abs(direction - dir) <= 1 && dist < milestoneDist) { milestoneDist = dist; milestoneAnchor = parts[2]; }
+            }
+
+            if (closestAnchor != null && closestAnchorDist <= 5)
+            {
+                positionTxt += comma + "At " + closestAnchor;
+                comma = ", ";
+                hasAnchor = true;
+            }
+            else if (milestoneAnchor != null)
+            {
+                positionTxt += comma + milestoneDist + " Km from " + milestoneAnchor;
+                comma = ", ";
+                hasAnchor = true;
+            }
+            else if (closestAnchor != null)
+            {
+                positionTxt += comma + closestAnchorDist + " Km " + compassDirections[(closestAnchorDir + 4) % 8] + " of " + closestAnchor;
+                comma = ", ";
+                hasAnchor = true;
+            }
+        }
+        else if (j == 2 && fields[2] == fields[3])
+        {
+            continue;
+        }
+        else if (!isApprox && j == 3 && hasAnchor)
+        {
+            continue;
+        }
+        else
+        {
+            positionTxt += comma + fields[j];
+            comma = ", ";
+        }
+    }
+
+    return positionTxt;
+}
+
+async Task<string> GetMmiGeocodeAddressAsync(MySqlConnection connection, string latStr, string lonStr)
+{
+    try
+    {
+        string url = $"http://apis.mapmyindia.com/advancedmaps/v1/rvu8ga55okjz3u9qf76rsvgomzdmdd2h/rev_geocode?lat={Uri.EscapeDataString(latStr)}&lng={Uri.EscapeDataString(lonStr)}";
+        using var resp = await geoHttpClient.GetAsync(url);
+        if (!resp.IsSuccessStatusCode) return "";
+
+        string json = await resp.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("responseCode", out var rc) || rc.ToString() != "200") return "";
+        if (!root.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array || results.GetArrayLength() == 0) return "";
+
+        var r = results[0];
+        static string Field(JsonElement el, string name) => el.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : "";
+
+        string sRoad = "", sPlace = "", sCity = "", sDistrict = "", sState = "";
+        foreach (string k in new[] { "houseNumber", "houseName", "poi", "street" })
+            sRoad = AppendFormattedSegment(sRoad, Field(r, k));
+        foreach (string k in new[] { "subSubLocality", "subLocality", "locality", "village" })
+            sPlace = AppendFormattedSegment(sPlace, Field(r, k));
+        foreach (string k in new[] { "city", "subDistrict" })
+            sCity = AppendFormattedSegment(sCity, Field(r, k));
+        sDistrict = AppendFormattedSegment(sDistrict, Field(r, "district"));
+        sState = AppendFormattedSegment(sState, Field(r, "state"));
+
+        try
+        {
+            await connection.ExecuteAsync(
+                "INSERT IGNORE INTO addressesNew (Road, Place, City, District, State, Latitude, Longitude) VALUES (@Road, @Place, @City, @District, @State, @Lat, @Lon);",
+                new { Road = sRoad, Place = sPlace, City = sCity, District = sDistrict, State = sState, Lat = latStr, Lon = lonStr });
+        }
+        catch { }
+
+        return $"{sRoad}, {sPlace}, {sCity}, {sDistrict}, {sState}".Trim(',', ' ');
+    }
+    catch
+    {
+        return "";
+    }
+}
+
+async Task<string> GetPositionTxtAsync(MySqlConnection connection, string latStr, string lonStr, int direction = 1)
+{
+    if (!double.TryParse(latStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double lat) ||
+        !double.TryParse(lonStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double lon))
+    {
+        return "";
+    }
+
+    // Step 1: Accurate addressesNew lookup (0.005 deg, then 0.01 deg)
+    var row = await FindNearestAddressAsync(connection, lat, lon, 0.005)
+           ?? await FindNearestAddressAsync(connection, lat, lon, 0.01);
+    string positionTxt = row != null ? FormatDbAddress(row, isApprox: false, direction) : "";
+
+    // Step 2: Approx addressesNew lookup (0.07 deg -> "near ...")
+    if (string.IsNullOrWhiteSpace(positionTxt))
+    {
+        var approxRow = await FindNearestAddressAsync(connection, lat, lon, 0.07);
+        if (approxRow != null)
+            positionTxt = FormatDbAddress(approxRow, isApprox: true, direction);
+    }
+
+    // Step 3: MapmyIndia reverse-geocode fallback
+    if (string.IsNullOrWhiteSpace(positionTxt))
+    {
+        positionTxt = await GetMmiGeocodeAddressAsync(
+            connection,
+            lat.ToString(CultureInfo.InvariantCulture),
+            lon.ToString(CultureInfo.InvariantCulture));
+    }
+
+    return (positionTxt ?? "")
+        .Replace("\r", "")
+        .Replace("\n", " ")
+        .Replace(Environment.NewLine, " ")
+        .Replace("#", "")
+        .Trim();
+}
+
+// 24. UpdatePsngrHomeLocation — matches WebServices.java L191 & XmlDB.cs L42845
 app.MapPut("/api/passenger/home-location", async (HomeLocationRequest request) =>
 {
     try
     {
         using var connection = new MySqlConnection(connectionString);
-        string sql = "UPDATE psngr_info SET HomeLatitude = @Lat, HomeLongitude = @Lng, HomeLocationStr = CONCAT('Lat: ', @Lat, ', Lng: ', @Lng) WHERE PsngrId = @PsngrId;";
-        await connection.ExecuteAsync(sql, new { Lat = request.Lat, Lng = request.Lng, PsngrId = request.PsngrId });
+        string homeLocStr = await GetPositionTxtAsync(connection, request.Lat, request.Lng, 1);
+        if (string.IsNullOrWhiteSpace(homeLocStr))
+        {
+            homeLocStr = $"Lat: {request.Lat}, Lng: {request.Lng}";
+        }
+        string sql = "UPDATE psngr_info SET HomeLatitude = @Lat, HomeLongitude = @Lng, HomeLocationStr = @HomeLocationStr WHERE PsngrId = @PsngrId;";
+        await connection.ExecuteAsync(sql, new { Lat = request.Lat, Lng = request.Lng, HomeLocationStr = homeLocStr, PsngrId = request.PsngrId });
         return Results.Ok("Inserted Successfully");
     }
     catch (Exception ex)
@@ -1658,3 +1850,4 @@ public record ResolveQrRequest(string QRCode);
 public record OtpAuthenticateRequest(string MobileNo);
 public record ImageUploadRequest(string Base64Image, string FileName);
 public record GetMenusRequest(string Username = "", int? AccountId = null);
+public record AddressRow(string? Road, string? Place, string? City, string? District, string? State, decimal Latitude, decimal Longitude);
