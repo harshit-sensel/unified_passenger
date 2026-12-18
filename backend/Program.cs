@@ -116,6 +116,33 @@ string GenerateJwtToken(string userId, string mobileNo)
 static int GetTimeZoneDiff() => 19800;
 static DateTime GetIstNow() => DateTime.SpecifyKind(DateTime.UtcNow.AddSeconds(GetTimeZoneDiff()), DateTimeKind.Unspecified);
 
+// Legacy transporter notification helpers (matches XmlDB.cs L26956 & L31443)
+static async Task<List<string>> GetVehiclePortalLoginsAsync(MySqlConnection connection, string vehicleId)
+{
+    try
+    {
+        string loginSql = "SELECT DISTINCT ugm.Login FROM vehiclesgroupsmap vm JOIN usersgroupsmap ugm ON vm.GroupId = ugm.GroupId WHERE REPLACE(vm.VehicleId, ' ', '') = REPLACE(@VehicleId, ' ', '');";
+        var logins = (await connection.QueryAsync<string>(loginSql, new { VehicleId = vehicleId }))
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (logins.Count > 0) return logins;
+    }
+    catch { }
+    return new List<string> { "admin" };
+}
+
+static async Task InsertTransporterNotificationsAsync(MySqlConnection connection, IEnumerable<string> logins, string subject, string info, DateTime nowIst, int priority)
+{
+    string safeSubj = subject.Length > 50 ? subject.Substring(0, 50) : subject;
+    string tnSql = @"INSERT INTO transporternotification (Loginid, Subject, Info, Datetime, IsNotified, Notifiedtime, Priority) 
+                     VALUES (@LoginId, @Subject, @Info, @NowIst, 0, NULL, @Priority);";
+    foreach (string login in logins)
+    {
+        await connection.ExecuteAsync(tnSql, new { LoginId = login, Subject = safeSubj, Info = info, NowIst = nowIst, Priority = priority });
+    }
+}
+
 // Legacy AdminService SOAP 1.1 client (http://adminpanel.mysensel.com/Forms/Service.asmx)
 HttpClient adminSmsHttpClient = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
 {
@@ -350,10 +377,10 @@ app.MapPost("/api/auth/validate-phone", async (ValidatePhoneRequest request, ICo
                 return Results.Ok(tagResult);
             }
 
-            // Fallback for idle/not-tagged-in state: return AssignedVehicleId with Status = 'TagIn'
+            // Fallback for idle/not-tagged-in state: return AssignedVehicleId with Status = 'TagIn' (matches XmlDB.cs L40786)
             string assignedSql = @"
                 SELECT 
-                    IFNULL(NULLIF(TRIM(p.AssignedVehicleId), ''), 'No Vehicle Assigned') AS VehicleId,
+                    IFNULL(TRIM(p.AssignedVehicleId), '') AS VehicleId,
                     '' AS TagInTime,
                     0 AS TagInOMR,
                     'TagIn' AS Status
@@ -616,6 +643,25 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
             SELECT LAST_INSERT_ID();";
 
         string cleanVehicleId = (request.VehicleId ?? "").Replace("\"", "").Trim();
+        int manualFlag = int.TryParse(request.Manual, out int m) ? m : 0;
+
+        // Legacy vehicle normalization & Manual = 1 -> 2 when active GPS unit < 300000 (XmlDB.cs L41010-41019)
+        if (!string.IsNullOrWhiteSpace(cleanVehicleId))
+        {
+            string uidCheckSql = @"
+                SELECT v.VehicleID 
+                FROM vehicles v 
+                LEFT JOIN configdata c ON c.TruckID = v.VehicleID 
+                WHERE REPLACE(v.VehicleID, ' ', '') = REPLACE(@VehicleId, ' ', '') 
+                  AND c.UID < 300000 
+                LIMIT 1;";
+            string? matchedVehId = await connection.QueryFirstOrDefaultAsync<string>(uidCheckSql, new { VehicleId = cleanVehicleId });
+            if (!string.IsNullOrWhiteSpace(matchedVehId))
+            {
+                cleanVehicleId = matchedVehId;
+                if (manualFlag == 1) manualFlag = 2;
+            }
+        }
 
         int tagId = await connection.ExecuteScalarAsync<int>(sqlTag, new {
             NowIst = GetIstNow(),
@@ -629,7 +675,7 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
             Wfmid = wfmId,
             WfmTask = wfmTask,
             Ptw = request.Ptw ?? "",
-            Manual = int.TryParse(request.Manual, out int m) ? m : 0,
+            Manual = manualFlag,
             DriverDetails = request.DriverDetails ?? "",
             GpsCheckId = int.TryParse(request.Gpscheckid, out int gId) ? gId : 0,
             GpsReason = request.GpsReason ?? "",
@@ -660,15 +706,10 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
                 }
             }
 
-            // Transporter Control Room Notifications for Checklist Pass / Fail & Non-Compliance Driver
+            // Transporter Control Room Notifications for Checklist Pass / Fail & Non-Compliance Driver (matches XmlDB.cs L41086-41120)
             try
             {
-                string loginSql = "SELECT ugm.Login FROM vehiclesgroupsmap vm JOIN usersgroupsmap ugm ON vm.GroupId = ugm.GroupId WHERE REPLACE(vm.VehicleId, ' ', '') = REPLACE(@VehicleId, ' ', '') LIMIT 1;";
-                string? loginId = null;
-                try {
-                    loginId = await connection.QueryFirstOrDefaultAsync<string>(loginSql, new { VehicleId = cleanVehicleId });
-                } catch {}
-                if (string.IsNullOrWhiteSpace(loginId)) loginId = "admin";
+                List<string> targetLogins = await GetVehiclePortalLoginsAsync(connection, cleanVehicleId);
 
                 string driverName = request.DriverDetails ?? "";
                 if (string.IsNullOrWhiteSpace(driverName) && dId > 0)
@@ -683,33 +724,43 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
                 string empId = psngrInfo?.EmpId ?? "";
                 string psngrMobile = psngrInfo?.MobileNo ?? "";
 
+                string subj;
+                string info;
+                int priority;
                 if (hasRuleFailure)
                 {
-                    string subj = $"{cleanVehicleId}({driverName}) is Failed in Passenger Checklist";
-                    if (subj.Length > 50) subj = subj.Substring(0, 50);
-                    string info = $"{cleanVehicleId}({driverName}) is Failed in Passenger Checklist,WFM ID:{wfmId} PTW:{request.Ptw ?? ""}<br/>Passenger Name:{psngrName}({empId}) - {psngrMobile}";
-                    string tnSql = @"INSERT INTO transporternotification (Loginid, Subject, Info, Datetime, IsNotified, Notifiedtime, Priority) 
-                                     VALUES (@LoginId, @Subject, @Info, @NowIst, 0, NULL, 1);";
-                    await connection.ExecuteAsync(tnSql, new { LoginId = loginId, Subject = subj, Info = info, NowIst = GetIstNow() });
+                    string failedSql = @"SELECT pc.ChkName, pcs.Status 
+                                         FROM psngr_chklist_status pcs 
+                                         LEFT JOIN psngr_chklist pc ON pc.ChkId = pcs.ChkId 
+                                         WHERE pcs.TagId = @TagId AND LOWER(pcs.Status) LIKE '%no%';";
+                    var failedRules = await connection.QueryAsync(failedSql, new { TagId = tagId });
+                    var failedLines = new StringBuilder();
+                    foreach (var fr in failedRules)
+                    {
+                        string chkName = fr.ChkName?.ToString() ?? "";
+                        string chkStatus = fr.Status?.ToString() ?? "No";
+                        failedLines.Append($"{chkName}:<b>{chkStatus}</b><br/>");
+                    }
+
+                    subj = $"{cleanVehicleId}({driverName}) is Failed in Passenger Checklist";
+                    info = $"{cleanVehicleId}({driverName}) is Failed in Passenger Checklist,WFM ID:{wfmId} PTW:{request.Ptw ?? ""}<br/>{failedLines}Passenger Name:{psngrName}({empId}) - {psngrMobile}";
+                    priority = 1;
                 }
                 else
                 {
-                    string subj = $"{cleanVehicleId}({driverName}) is Success in Passenger Checklist";
-                    if (subj.Length > 50) subj = subj.Substring(0, 50);
-                    string info = $"{cleanVehicleId}({driverName}) is Success in Passenger Checklist,WFM ID:{wfmId} PTW:{request.Ptw ?? ""}<br/>Passenger Name:{psngrName}({empId}) - {psngrMobile}";
-                    string tnSql = @"INSERT INTO transporternotification (Loginid, Subject, Info, Datetime, IsNotified, Notifiedtime, Priority) 
-                                     VALUES (@LoginId, @Subject, @Info, @NowIst, 0, NULL, 0);";
-                    await connection.ExecuteAsync(tnSql, new { LoginId = loginId, Subject = subj, Info = info, NowIst = GetIstNow() });
+                    subj = $"{cleanVehicleId}({driverName}) is Success in Passenger Checklist";
+                    info = $"{cleanVehicleId}({driverName}) is Success in Passenger Checklist,WFM ID:{wfmId} PTW:{request.Ptw ?? ""}<br/>Passenger Name:{psngrName}({empId}) - {psngrMobile}";
+                    priority = 0;
                 }
+
+                DateTime notifNow = GetIstNow();
+                await InsertTransporterNotificationsAsync(connection, targetLogins, subj, info, notifNow, priority);
 
                 if (dId == 0)
                 {
                     string subjNc = $"{cleanVehicleId}-Non compliance Driver";
-                    if (subjNc.Length > 50) subjNc = subjNc.Substring(0, 50);
                     string infoNc = $"{cleanVehicleId} is assigned to non compliance driver. Driver Details -{request.DriverDetails ?? ""}";
-                    string tnSqlNc = @"INSERT INTO transporternotification (Loginid, Subject, Info, Datetime, IsNotified, Notifiedtime, Priority) 
-                                       VALUES (@LoginId, @Subject, @Info, @NowIst, 0, NULL, 1);";
-                    await connection.ExecuteAsync(tnSqlNc, new { LoginId = loginId, Subject = subjNc, Info = infoNc, NowIst = GetIstNow() });
+                    await InsertTransporterNotificationsAsync(connection, targetLogins, subjNc, infoNc, notifNow, 1);
                 }
             }
             catch (Exception exNotification)
@@ -757,21 +808,14 @@ app.MapPost("/api/alerts/panic", async (PanicAlertRequest request) =>
         int accountId = psngrInfo?.AccountId != null ? Convert.ToInt32(psngrInfo.AccountId) : 0;
         string globalAccId = psngrInfo?.globalaccountid != null ? Convert.ToString(psngrInfo.globalaccountid) ?? "0" : "0";
 
-        // 3. Find Transporter/Fleet Manager Login for Vehicle
-        string loginSql = "SELECT ugm.Login FROM vehiclesgroupsmap vm JOIN usersgroupsmap ugm ON vm.GroupId = ugm.GroupId WHERE REPLACE(vm.VehicleId, ' ', '') = REPLACE(@VehicleId, ' ', '') LIMIT 1;";
-        string? loginId = null;
-        try {
-            loginId = await connection.QueryFirstOrDefaultAsync<string>(loginSql, new { VehicleId = cleanVehicleId });
-        } catch {}
-        if (string.IsNullOrWhiteSpace(loginId)) loginId = "admin";
+        // 3. Find all Transporter/Fleet Manager Logins for Vehicle (matches XmlDB.cs L42837)
+        List<string> panicLogins = await GetVehiclePortalLoginsAsync(connection, cleanVehicleId);
+        string loginId = panicLogins[0];
 
-        // 4. Insert Transporter Control Room Notification
+        // 4. Insert Transporter Control Room Notification for all mapped logins
         string subjectStr = $"{cleanVehicleId}-Passenger pressed Panic Button";
-        if (subjectStr.Length > 50) subjectStr = subjectStr.Substring(0, 50);
         string infoStr = $"Passenger travelling in {cleanVehicleId} pressed panic button.<br/>Name:{psngrName} {psngrRegion}<br/>MobileNo:{psngrMobile}";
-        string tnSql = @"INSERT INTO transporternotification (Loginid, Subject, Info, Datetime, IsNotified, Notifiedtime, Priority) 
-                         VALUES (@LoginId, @Subject, @Info, @NowIst, 0, NULL, 1);";
-        await connection.ExecuteAsync(tnSql, new { LoginId = loginId, Subject = subjectStr, Info = infoStr, NowIst = istNow });
+        await InsertTransporterNotificationsAsync(connection, panicLogins, subjectStr, infoStr, istNow, 1);
 
         // 5. Query Account Configuration for Panic Alerts
         bool panicEmailEnabled = true;
@@ -1208,6 +1252,18 @@ app.MapPost("/api/auth/send-otp", async (OtpAuthenticateRequest request) =>
             app.Logger.LogWarning(sessionEx, "Note: otp_sessions insert skipped (table might be absent or locked).");
         }
 
+        // Mark passenger logged in on RDS (matches legacy XmlDB.cs L40643)
+        try
+        {
+            await connection.ExecuteAsync(
+                "UPDATE psngr_info SET IsLogged = 1 WHERE PsngrId = @PsngrId;",
+                new { PsngrId = firstUser.PsngrId });
+        }
+        catch (Exception logFlagEx)
+        {
+            app.Logger.LogWarning(logFlagEx, "Note: psngr_info IsLogged update skipped.");
+        }
+
         // Send OTP SMS via legacy AdminService (matches XmlDB.cs L2856-2859 & SenselWebService.asmx.cs L3751-3752)
         if (cleanMobile != "1020304050")
         {
@@ -1294,7 +1350,7 @@ static async Task<string> GetSessionIdByVehicleAsync(MySqlConnection connection,
 {
     if (string.IsNullOrWhiteSpace(vehicleId) || vehicleId == "No Vehicle Assigned")
     {
-        return "c52d1b490c9ac9432532c4ffe7364155b171387c";
+        return string.Empty;
     }
 
     try
@@ -1309,11 +1365,11 @@ static async Task<string> GetSessionIdByVehicleAsync(MySqlConnection connection,
             LIMIT 1;";
 
         string? sessionId = await connection.QueryFirstOrDefaultAsync<string>(query, new { VehicleId = vehicleId });
-        return !string.IsNullOrWhiteSpace(sessionId) ? sessionId : "c52d1b490c9ac9432532c4ffe7364155b171387c";
+        return !string.IsNullOrWhiteSpace(sessionId) ? sessionId : string.Empty;
     }
     catch
     {
-        return "c52d1b490c9ac9432532c4ffe7364155b171387c";
+        return string.Empty;
     }
 }
 
