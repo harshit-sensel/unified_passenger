@@ -202,38 +202,6 @@ public class TrackOnMap extends BaseActivity {
             startAssignedVehicleRefresh();
         }
 
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String appdata = webServices.GetAppVersion(getApplicationContext().getPackageName());
-                if (appdata != null) {
-                    try {
-                        if(appdata.contains("VersionCode")) {
-                            JSONArray array = new JSONArray(appdata);
-                            JSONObject data = new JSONObject(array.get(0).toString());
-                            String _version = data.getString("VersionCode");
-                            if (Integer.parseInt(_version) > BuildConfig.VERSION_CODE)
-                                showUpdateAlert(Integer.parseInt(data.getString("Priority")), Integer.parseInt(data.getString("StableVersion")));
-                            if(data.getString("DomainUrl").contains("http") && !UrlConfig.DOMAINURL1.equals(data.getString("DomainUrl"))) {
-                                UrlConfig.DOMAINURL1 = data.getString("DomainUrl");
-                                if (data.getString("DomainUrl").contains("https://"))
-                                    UrlConfig.DOMAINURL2 = data.getString("DomainUrl").replace("https://", "http://");
-                                else
-                                    UrlConfig.DOMAINURL2 = data.getString("DomainUrl").replace("http://", "https://");
-                            }
-                        }
-                    } catch (JSONException e) {
-                        e.printStackTrace();
-                        ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                        errorRecordSendMail.errorrecordSendMail(e.toString() + "-TagTrack("+new Exception().getStackTrace()[0].getLineNumber()+")--"+appdata);
-                    }
-                }
-                else{
-                    ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                    errorRecordSendMail.errorrecordSendMail(appdata + "-TagTrack("+new Exception().getStackTrace()[0].getLineNumber()+")--GetAppVersion("+getApplicationContext().getPackageName()+")");
-                }
-            }
-        }).start();
     }
 
     /** Set map zoom to ~50m once (no loop) so no 20m-then-100m jump. */

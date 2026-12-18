@@ -1214,34 +1214,6 @@ public class VehicleInfo extends BaseActivity {
                             showInternetErrorDialog();
                         }
                     }
-                    if (!isRefresh) {
-                        appdata = webServices.GetAppVersion(getApplicationContext().getPackageName());
-                        if (appdata != null) {
-                            try {
-                                if (appdata.contains("VersionCode")) {
-                                    JSONArray array = new JSONArray(appdata);
-                                    JSONObject data = new JSONObject(array.get(0).toString());
-                                    String _version = data.getString("VersionCode");
-                                    if (Integer.parseInt(_version) > BuildConfig.VERSION_CODE)
-                                        showUpdateAlert(Integer.parseInt(data.getString("Priority")), Integer.parseInt(data.getString("StableVersion")));
-                                    if (data.getString("DomainUrl").contains("http") && !UrlConfig.DOMAINURL1.equals(data.getString("DomainUrl"))) {
-                                        UrlConfig.DOMAINURL1 = data.getString("DomainUrl");
-                                        if (data.getString("DomainUrl").contains("https://"))
-                                            UrlConfig.DOMAINURL2 = data.getString("DomainUrl").replace("https://", "http://");
-                                        else
-                                            UrlConfig.DOMAINURL2 = data.getString("DomainUrl").replace("http://", "https://");
-                                    }
-                                }
-                            } catch (JSONException e) {
-                                e.printStackTrace();
-                                ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                                errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno + "-" + appdata);
-                            }
-                        } else {
-                            ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                            errorRecordSendMail.errorrecordSendMail(appdata + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno + "-GetAppVersion(" + getApplicationContext().getPackageName() + ")");
-                        }
-                    }
                 } catch (Exception e) {
                     e.printStackTrace();
                     ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();

@@ -966,18 +966,6 @@ app.MapPost("/api/location/check-tower", async (CheckTowerRequest request) =>
     }
 });
 
-// 11. GPSCheckWithGeofence (SOAP)
-app.MapPost("/api/location/gps-check", (GpsCheckRequest request) =>
-{
-    return Results.Ok("Inside Geofence");
-});
-
-// 12. ProximityCheck (SOAP)
-app.MapPost("/api/location/proximity-check", (ProximityCheckRequest request) =>
-{
-    return Results.Ok("Proximity Validated");
-});
-
 // 13. InsertPassengerActivityLog & Mobile App Audit Logging
 app.MapPost("/api/logs/activity", async (ActivityLogEntryRequest request) =>
 {

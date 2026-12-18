@@ -267,7 +267,7 @@ public class WebServices {
 
     // Overload for 4 parameters
     public String VehicleMobileGPSCheck(String vehicleId, String sourceId, String lat, String lng) {
-        return VehicleMobileGPSCheck(vehicleId, "App", sourceId, lat, lng);
+        return VehicleMobileGPSCheck(vehicleId, "Passenger", sourceId, lat, lng);
     }
 
     // 13. Proximity Check
@@ -289,7 +289,7 @@ public class WebServices {
 
     // Overload for 6 parameters
     public String GetMobVehGpsCheck(String vehicleId, String sourceId, String timeThreshold, String distThreshold, String lat, String lng) {
-        return GetMobVehGpsCheck(vehicleId, "App", sourceId, timeThreshold, distThreshold, lat, lng);
+        return GetMobVehGpsCheck(vehicleId, "Passenger", sourceId, timeThreshold, distThreshold, lat, lng);
     }
 
     // 14. Vehicles By Account ID

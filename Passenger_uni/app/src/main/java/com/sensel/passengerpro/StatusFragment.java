@@ -100,8 +100,6 @@ public class StatusFragment extends Fragment {
 
             if (hasProximityCheck) {
                 tagInCondition = true;
-                timeThreshold = 15;
-                distThreshold = 50;
                 String params="TagIn allowed only when <br><b>1)</b> Atleast one update of <b>"+TagTrack.vehicleid+"</b> has to be there in last <b>"
                         +timeThreshold+" minutes</b>.<br><b>2) "+TagTrack.vehicleid+"</b> has to be there in the range of <b>"+distThreshold+" meters</b>.";
                 taginCondition.setText(Html.fromHtml(params));
@@ -358,38 +356,6 @@ public class StatusFragment extends Fragment {
             }
         });
         mobileno = appConstants.getShrdPrefValByKeyWithTag(getContext(),"passengerinfo","MobileNo");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String appdata = webServices.GetAppVersion(getContext().getPackageName());
-                if (appdata != null) {
-                    try {
-                        if(appdata.contains("VersionCode")) {
-                            JSONArray array = new JSONArray(appdata);
-                            JSONObject data = new JSONObject(array.get(0).toString());
-                            String _version = data.getString("VersionCode");
-                            if (Integer.parseInt(_version) > BuildConfig.VERSION_CODE)
-                                showUpdateAlert(Integer.parseInt(data.getString("Priority")), Integer.parseInt(data.getString("StableVersion")));
-                            if(data.getString("DomainUrl").contains("http") && !UrlConfig.DOMAINURL1.equals(data.getString("DomainUrl"))) {
-                                UrlConfig.DOMAINURL1 = data.getString("DomainUrl");
-                                if (data.getString("DomainUrl").contains("https://"))
-                                    UrlConfig.DOMAINURL2 = data.getString("DomainUrl").replace("https://", "http://");
-                                else
-                                    UrlConfig.DOMAINURL2 = data.getString("DomainUrl").replace("http://", "https://");
-                            }
-                        }
-                    } catch (JSONException e) {
-                        e.printStackTrace();
-                        ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                        errorRecordSendMail.errorrecordSendMail(e.toString() + "-TagTrack("+new Exception().getStackTrace()[0].getLineNumber()+")-" + mobileno+"-"+appdata);
-                    }
-                }
-                else{
-                    ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                    errorRecordSendMail.errorrecordSendMail(appdata + "-TagTrack("+new Exception().getStackTrace()[0].getLineNumber()+")-" + mobileno + "-GetAppVersion("+getContext().getPackageName()+")");
-                }
-            }
-        }).start();
         return rootView;
     }
 
