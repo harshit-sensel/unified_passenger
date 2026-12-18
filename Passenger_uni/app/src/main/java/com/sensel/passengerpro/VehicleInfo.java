@@ -139,8 +139,7 @@ public class VehicleInfo extends BaseActivity {
             btnRefresh.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    finish();
-                    startActivity(getIntent());
+                    loadVehicleData(true);
                 }
             });
         }
@@ -355,417 +354,8 @@ public class VehicleInfo extends BaseActivity {
             }
         });
         }
-        dialog = ProgressDialog.show(VehicleInfo.this, "", "Loading...", true);
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    if (passengerinfo == null) {
-                        Intent i = new Intent(getApplicationContext(), LoginActivity.class);
-                        i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(i);
-                    } else {
-                        if (isNetworkAvailable()) {
-                            result = webServices.GetPsngrInfoWithValidation(mobileno, "Vehicles");
-                            allDrivers = webServices.GetPsngrInfoWithValidation(mobileno, "Drivers");
-                            if(accountid.equals(UrlConfig.tata_accountid)) {
-                                allZones = webServices.GetPsngrInfoWithValidation(mobileno, "Zones");
-                                allTowers = webServices.GetPsngrInfoWithValidation(mobileno, "Towers");
-                                runOnUiThread(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        zonetxt.setVisibility(View.VISIBLE);
-                                        zoneautoTxt.setVisibility(View.VISIBLE);
-                                        twrtxt.setVisibility(View.VISIBLE);
-                                        twrautoTxt.setVisibility(View.VISIBLE);
-                                    }
-                                });
-                            }
-                            String vehiclelist = "";
-                            String zonelist="";
-                            String towerlist="";
-                            try {
-                                if (result.contains("VehicleId") || result.contains("VehicleID") || result.contains("vehicleId")) {
-                                    final JSONArray jArr = new JSONArray(result);
-                                    for (int j = 0; j < jArr.length(); j++) {
-                                        JSONObject data = jArr.getJSONObject(j);
-                                        String vId = data.optString("VehicleId", data.optString("VehicleID", data.optString("vehicleId", ""))).trim();
-                                        if (vId.length() > 0) {
-                                            vehiclelist = vehiclelist + vId + "#";
-                                        }
-                                    }
-                                    vehiclelist = vehiclelist + "OTHER";
-                                } else
-                                    vehiclelist = "OTHER";
-                                if (allZones.contains("zone")) {
-                                    final JSONArray jArr = new JSONArray(allZones);
-                                    for (int j = 0; j < jArr.length(); j++) {
-                                        JSONObject data = jArr.getJSONObject(j);
-
-                                        if (data.getString("zone").trim().length() > 0) {
-                                            zonelist = zonelist + data.getString("zone") + "#";
-                                        }
-                                    }
-                                }
-                                if (allTowers.contains("TowerName")) {
-                                    final JSONArray jArr = new JSONArray(allTowers);
-                                    for (int j = 0; j < jArr.length(); j++) {
-                                        JSONObject data = jArr.getJSONObject(j);
-
-                                        if (data.getString("TowerName").trim().length() > 0) {
-                                            towerlist = towerlist + data.getString("TowerName") + "#";
-                                        }
-                                    }
-                                }
-                                final String[] vehicles = vehiclelist.split("\\#");
-                                final String[] zones = zonelist.split("\\#");
-                                final String[] towers = towerlist.split("\\#");
-                                runOnUiThread(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        List<Names> list = new ArrayList<Names>();
-                                        for (int i = 0; i < vehicles.length; i++) {
-                                            list.add(new Names(vehicles[i]));
-                                        }
-                                        CustomAutoCompleteTextView adapter = new CustomAutoCompleteTextView(
-                                                VehicleInfo.this,
-                                                android.R.layout.simple_list_item_1,
-                                                R.id.lbl_name,
-                                                list
-                                        );
-                                         autoCompleteVehTextView.setAdapter(adapter);
-                                         autoCompleteVehTextView.setText("");
-                                         autoCompleteVehTextView.setOnClickListener(new View.OnClickListener() {
-                                             public void onClick(View v) {
-                                                 autoCompleteVehTextView.showDropDown();//Show full list of vehicle
-                                             }
-                                         });
-                                         autoCompleteVehTextView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-                                             @Override
-                                             public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                                                 textvehiclecount = -1;
-                                             }
-                                         });
-                                         autoCompleteVehTextView.addTextChangedListener(new TextWatcher() {
-                                            @Override
-                                            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-
-                                            }
-
-                                            @Override
-                                            public void onTextChanged(CharSequence s, int start, int before, int count) {
-
-                                            }
-
-                                            @Override
-                                            public void afterTextChanged(Editable s) {
-                                                if (autoCompleteVehTextView.getText().toString().length() != textvehiclecount) {
-                                                    textvehiclecount = autoCompleteVehTextView.getText().toString().length();
-                                                    try {
-                                                        if (autoCompleteVehTextView.getText().toString().toUpperCase().equals("OTHER")) {
-                                                            autoCompleteTextView.setText("");
-                                                            rbAssigned.setEnabled(false);
-                                                            rbChange.setChecked(true);
-                                                            txt.setVisibility(View.VISIBLE);
-                                                            editText.setVisibility(View.VISIBLE);
-                                                        } else {
-                                                            txt.setVisibility(View.GONE);
-                                                            editText.setVisibility(View.GONE);
-                                                            dritxt.setVisibility(View.GONE);
-                                                            drieditText.setVisibility(View.GONE);
-                                                            android.util.Log.d("VehicleInfoDebug", "afterTextChanged selected=" + autoCompleteVehTextView.getText().toString() + " | result=" + result);
-                                                            if (result != null && (result.contains("VehicleId") || result.contains("VehicleID") || result.contains("vehicleId"))) {
-                                                                final JSONArray jArr = new JSONArray(result);
-                                                                boolean foundMatch = false;
-                                                                for (int j = 0; j < jArr.length(); j++) {
-                                                                    JSONObject data = jArr.getJSONObject(j);
-                                                                    String vId = data.optString("VehicleId", data.optString("VehicleID", data.optString("vehicleId", ""))).trim();
-
-                                                                    if (vId.length() > 0) {
-                                                                        String cleanSelected = autoCompleteVehTextView.getText().toString().replaceAll("\\s+", "").toUpperCase();
-                                                                        String cleanDbVeh = vId.replaceAll("\\s+", "").toUpperCase();
-                                                                        android.util.Log.d("VehicleInfoDebug", "Comparing cleanSelected='" + cleanSelected + "' vs cleanDbVeh='" + cleanDbVeh + "'");
-                                                                        if (cleanSelected.length() > 0 && cleanSelected.equals(cleanDbVeh)) {
-                                                                            foundMatch = true;
-                                                                            String drv = data.optString("Driver", "");
-                                                                            android.util.Log.d("VehicleInfoDebug", "Match found! Driver='" + drv + "'");
-                                                                            if (!drv.isEmpty() && !"null".equalsIgnoreCase(drv)) {
-                                                                                rbAssigned.setEnabled(true);
-                                                                                rbAssigned.post(new Runnable() {
-                                                                                    @Override
-                                                                                    public void run() {
-                                                                                        rbAssigned.setEnabled(true);
-                                                                                        rbAssigned.setChecked(true);
-                                                                                    }
-                                                                                });
-                                                                                autoCompleteTextView.setText(drv);
-                                                                            } else {
-                                                                                autoCompleteTextView.setText("");
-                                                                                rbAssigned.setEnabled(false);
-                                                                                rbChange.setChecked(true);
-                                                                            }
-                                                                            break;
-                                                                        }
-                                                                    }
-                                                                }
-                                                                if (!foundMatch) {
-                                                                    android.util.Log.d("VehicleInfoDebug", "No match found for cleanSelected='" + autoCompleteVehTextView.getText().toString() + "'");
-                                                                    autoCompleteTextView.setText("");
-                                                                    rbAssigned.setEnabled(false);
-                                                                    rbChange.setChecked(true);
-                                                                }
-                                                            } else {
-                                                                autoCompleteTextView.setText("");
-                                                                rbAssigned.setEnabled(false);
-                                                                rbChange.setChecked(true);
-                                                            }
-                                                        }
-                                                    } catch (Exception e) {
-                                                        e.printStackTrace();
-                                                        ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                                                        errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno);
-                                                    }
-                                                }
-                                            }
-                                        });
-                                        autoCompleteVehTextView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-                                            @Override
-                                            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                                                try {
-                                                    if (autoCompleteVehTextView.getText().toString().equals("OTHER")) {
-                                                        autoCompleteTextView.setText("");
-                                                        rbAssigned.setEnabled(false);
-                                                        rbChange.setChecked(true);
-                                                        txt.setVisibility(View.VISIBLE);
-                                                        editText.setVisibility(View.VISIBLE);
-                                                    } else {
-                                                        txt.setVisibility(View.GONE);
-                                                        editText.setVisibility(View.GONE);
-                                                        dritxt.setVisibility(View.GONE);
-                                                        drieditText.setVisibility(View.GONE);
-                                                        if (result.contains("VehicleId")) {
-                                                            final JSONArray jArr = new JSONArray(result);
-                                                            for (int j = 0; j < jArr.length(); j++) {
-                                                                JSONObject data = jArr.getJSONObject(j);
-
-                                                                if (data.getString("VehicleId").trim().length() > 0) {
-                                                                    if (autoCompleteVehTextView.getText().toString().trim().length() > 0 && data.getString("VehicleId").equals(autoCompleteVehTextView.getText().toString())) {
-                                                                        if (!data.getString("Driver").equals("null")) {
-                                                                            rbAssigned.setEnabled(true);
-                                                                            rbAssigned.setChecked(true);
-                                                                            autoCompleteTextView.setText(data.getString("Driver"));
-                                                                        } else {
-                                                                            autoCompleteTextView.setText("");
-                                                                            rbAssigned.setEnabled(false);
-                                                                            rbChange.setChecked(true);
-                                                                        }
-                                                                        break;
-                                                                    }
-                                                                }
-                                                            }
-                                                        } else {
-                                                            autoCompleteTextView.setText("");
-                                                            rbAssigned.setEnabled(false);
-                                                            rbChange.setChecked(true);
-                                                        }
-                                                    }
-                                                } catch (Exception e) {
-                                                    e.printStackTrace();
-                                                    ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                                                    errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno);
-                                                }
-                                            }
-                                        });
-                                    }
-                                });
-                                runOnUiThread(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        List<Names> list = new ArrayList<Names>();
-                                        for (int i = 0; i < zones.length; i++) {
-                                            list.add(new Names(zones[i]));
-                                        }
-                                        CustomAutoCompleteTextView adapter = new CustomAutoCompleteTextView(
-                                                VehicleInfo.this,
-                                                android.R.layout.simple_list_item_1,
-                                                R.id.lbl_name,
-                                                list
-                                        );
-                                        zoneautoTxt.setAdapter(adapter);
-                                        zoneautoTxt.setText("");
-                                        zoneautoTxt.setOnClickListener(new View.OnClickListener() {
-                                            public void onClick(View v) {
-                                                zoneautoTxt.showDropDown();//Show full list of vehicle
-                                            }
-                                        });
-                                        zoneautoTxt.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-                                            @Override
-                                            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                                                dialog = ProgressDialog.show(VehicleInfo.this, "", "Loading...", true);
-                                                try {
-                                                    if(isNetworkAvailable()){
-                                                        new Thread(new Runnable() {
-                                                            @Override
-                                                            public void run() {
-                                                                final String towerlocations=webServices.GetPsngrTowerLocations(mobileno,zoneautoTxt.getText().toString(),"");
-                                                                runOnUiThread(new Runnable() {
-                                                                    @Override
-                                                                    public void run() {
-                                                                        String towerlist="";
-                                                                        if (allTowers.contains("TowerName")) {
-                                                                            try {
-                                                                                final JSONArray jArr = new JSONArray(towerlocations);
-                                                                                for (int j = 0; j < jArr.length(); j++) {
-                                                                                    JSONObject data = jArr.getJSONObject(j);
-
-                                                                                    if (data.getString("TowerName").trim().length() > 0) {
-                                                                                        towerlist = towerlist + data.getString("TowerName") + "#";
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                            catch (Exception e){}
-                                                                        }
-                                                                        final String[] towers = towerlist.split("\\#");
-                                                                        List<Names> list = new ArrayList<Names>();
-                                                                        for (int i = 0; i < towers.length; i++) {
-                                                                            list.add(new Names(towers[i]));
-                                                                        }
-                                                                        CustomAutoCompleteTextView adapter = new CustomAutoCompleteTextView(
-                                                                                VehicleInfo.this,
-                                                                                android.R.layout.simple_list_item_1,
-                                                                                R.id.lbl_name,
-                                                                                list
-                                                                        );
-                                                                        twrautoTxt.setAdapter(adapter);
-                                                                        twrautoTxt.setText("");
-                                                                    }
-                                                                });
-                                                            }
-                                                        }).start();
-                                                    }
-                                                    else{
-                                                        runOnUiThread(new Runnable() {
-                                                            public void run() {
-                                                                final AlertDialog.Builder alertDialogBuilder = new AlertDialog.Builder(
-                                                                        new ContextThemeWrapper(VehicleInfo.this, android.R.style.Theme_Holo_Light_Dialog));
-                                                                alertDialogBuilder.setIcon(R.drawable.error);
-                                                                alertDialogBuilder.setTitle("Error ");
-                                                                alertDialogBuilder.setMessage("Internet is not there. Please check your connection.")
-                                                                        .setCancelable(false)
-                                                                        .setPositiveButton("Ok",
-                                                                                new DialogInterface.OnClickListener() {
-                                                                                    public void onClick(DialogInterface dialog, int id) {
-                                                                                        dialog.cancel();
-                                                                                    }
-                                                                                });
-                                                                AlertDialog alert = alertDialogBuilder.create();
-                                                                alert.show();
-                                                            }
-                                                        });
-                                                    }
-                                                } catch (Exception e) {
-                                                    e.printStackTrace();
-                                                    ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                                                    errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno);
-                                                }
-                                                finally {
-                                                    dialog.dismiss();
-                                                }
-                                            }
-                                        });
-                                    }
-                                });
-                                runOnUiThread(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        List<Names> list = new ArrayList<Names>();
-                                        for (int i = 0; i < towers.length; i++) {
-                                            list.add(new Names(towers[i]));
-                                        }
-                                        CustomAutoCompleteTextView adapter = new CustomAutoCompleteTextView(
-                                                VehicleInfo.this,
-                                                android.R.layout.simple_list_item_1,
-                                                R.id.lbl_name,
-                                                list
-                                        );
-                                        twrautoTxt.setAdapter(adapter);
-                                        twrautoTxt.setText("");
-                                        twrautoTxt.setOnClickListener(new View.OnClickListener() {
-                                            public void onClick(View v) {
-                                                twrautoTxt.showDropDown();//Show full list of vehicle
-                                            }
-                                        });
-                                        twrautoTxt.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-                                            @Override
-                                            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-
-                                            }
-                                        });
-                                    }
-                                });
-                            } catch (Exception e) {
-                                e.printStackTrace();
-                                ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                                errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno);
-                            }
-                        } else {
-                            runOnUiThread(new Runnable() {
-                                public void run() {
-                                    final AlertDialog.Builder alertDialogBuilder = new AlertDialog.Builder(
-                                            new ContextThemeWrapper(VehicleInfo.this, android.R.style.Theme_Holo_Light_Dialog));
-                                    alertDialogBuilder.setIcon(R.drawable.error);
-                                    alertDialogBuilder.setTitle("Error ");
-                                    alertDialogBuilder.setMessage("Internet is not there. Please check your connection.")
-                                            .setCancelable(false)
-                                            .setPositiveButton("Ok",
-                                                    new DialogInterface.OnClickListener() {
-                                                        public void onClick(DialogInterface dialog, int id) {
-                                                            dialog.cancel();
-                                                        }
-                                                    });
-                                    AlertDialog alert = alertDialogBuilder.create();
-                                    alert.show();
-                                }
-                            });
-                        }
-                    }
-                    appdata = webServices.GetAppVersion(getApplicationContext().getPackageName());
-                    if (appdata != null) {
-                        try {
-                            if (appdata.contains("VersionCode")) {
-                                JSONArray array = new JSONArray(appdata);
-                                JSONObject data = new JSONObject(array.get(0).toString());
-                                String _version = data.getString("VersionCode");
-                                if (Integer.parseInt(_version) > BuildConfig.VERSION_CODE)
-                                    showUpdateAlert(Integer.parseInt(data.getString("Priority")), Integer.parseInt(data.getString("StableVersion")));
-                                if (data.getString("DomainUrl").contains("http") && !UrlConfig.DOMAINURL1.equals(data.getString("DomainUrl"))) {
-                                    UrlConfig.DOMAINURL1 = data.getString("DomainUrl");
-                                    if (data.getString("DomainUrl").contains("https://"))
-                                        UrlConfig.DOMAINURL2 = data.getString("DomainUrl").replace("https://", "http://");
-                                    else
-                                        UrlConfig.DOMAINURL2 = data.getString("DomainUrl").replace("http://", "https://");
-                                }
-                            }
-                        } catch (JSONException e) {
-                            e.printStackTrace();
-                            ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                            errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno + "-" + appdata);
-                        }
-                    } else {
-                        ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                        errorRecordSendMail.errorrecordSendMail(appdata + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno + "-GetAppVersion(" + getApplicationContext().getPackageName() + ")");
-                    }
-                }
-                catch (Exception e){
-                    e.printStackTrace();
-                    ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
-                    errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo("+new Exception().getStackTrace()[0].getLineNumber()+")-" + mobileno);
-                }
-                finally {
-                    dialog.dismiss();
-                }
-            }
-        }).start();
+        setupDropdownListeners();
+        loadVehicleData(false);
         showBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1288,6 +878,388 @@ public class VehicleInfo extends BaseActivity {
         }
     }
 
+    private void setDropdownAdapter(AutoCompleteTextView view, String[] items) {
+        if (view == null || items == null) return;
+        List<Names> list = new ArrayList<Names>();
+        for (int i = 0; i < items.length; i++) {
+            list.add(new Names(items[i]));
+        }
+        CustomAutoCompleteTextView adapter = new CustomAutoCompleteTextView(
+                VehicleInfo.this,
+                android.R.layout.simple_list_item_1,
+                R.id.lbl_name,
+                list
+        );
+        view.setAdapter(adapter);
+        view.setText("");
+    }
+
+    private void showInternetErrorDialog() {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                final AlertDialog.Builder alertDialogBuilder = new AlertDialog.Builder(
+                        new ContextThemeWrapper(VehicleInfo.this, android.R.style.Theme_Holo_Light_Dialog));
+                alertDialogBuilder.setIcon(R.drawable.error);
+                alertDialogBuilder.setTitle("Error ");
+                alertDialogBuilder.setMessage("Internet is not there. Please check your connection.")
+                        .setCancelable(false)
+                        .setPositiveButton("Ok",
+                                new DialogInterface.OnClickListener() {
+                                    public void onClick(DialogInterface d, int id) {
+                                        d.cancel();
+                                    }
+                                });
+                alertDialogBuilder.create().show();
+            }
+        });
+    }
+
+    private void setupDropdownListeners() {
+        autoCompleteVehTextView.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                autoCompleteVehTextView.showDropDown(); // Show full list of vehicle
+            }
+        });
+        autoCompleteVehTextView.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) { }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (autoCompleteVehTextView.getText().toString().length() != textvehiclecount) {
+                    textvehiclecount = autoCompleteVehTextView.getText().toString().length();
+                    try {
+                        if (autoCompleteVehTextView.getText().toString().toUpperCase().equals("OTHER")) {
+                            autoCompleteTextView.setText("");
+                            rbAssigned.setEnabled(false);
+                            rbChange.setChecked(true);
+                            txt.setVisibility(View.VISIBLE);
+                            editText.setVisibility(View.VISIBLE);
+                        } else {
+                            txt.setVisibility(View.GONE);
+                            editText.setVisibility(View.GONE);
+                            dritxt.setVisibility(View.GONE);
+                            drieditText.setVisibility(View.GONE);
+                            android.util.Log.d("VehicleInfoDebug", "afterTextChanged selected=" + autoCompleteVehTextView.getText().toString() + " | result=" + result);
+                            if (result != null && (result.contains("VehicleId") || result.contains("VehicleID") || result.contains("vehicleId"))) {
+                                final JSONArray jArr = new JSONArray(result);
+                                boolean foundMatch = false;
+                                for (int j = 0; j < jArr.length(); j++) {
+                                    JSONObject data = jArr.getJSONObject(j);
+                                    String vId = data.optString("VehicleId", data.optString("VehicleID", data.optString("vehicleId", ""))).trim();
+
+                                    if (vId.length() > 0) {
+                                        String cleanSelected = autoCompleteVehTextView.getText().toString().replaceAll("\\s+", "").toUpperCase();
+                                        String cleanDbVeh = vId.replaceAll("\\s+", "").toUpperCase();
+                                        android.util.Log.d("VehicleInfoDebug", "Comparing cleanSelected='" + cleanSelected + "' vs cleanDbVeh='" + cleanDbVeh + "'");
+                                        if (cleanSelected.length() > 0 && cleanSelected.equals(cleanDbVeh)) {
+                                            foundMatch = true;
+                                            String drv = data.optString("Driver", "");
+                                            android.util.Log.d("VehicleInfoDebug", "Match found! Driver='" + drv + "'");
+                                            if (!drv.isEmpty() && !"null".equalsIgnoreCase(drv)) {
+                                                rbAssigned.setEnabled(true);
+                                                rbAssigned.post(new Runnable() {
+                                                    @Override
+                                                    public void run() {
+                                                        rbAssigned.setEnabled(true);
+                                                        rbAssigned.setChecked(true);
+                                                    }
+                                                });
+                                                autoCompleteTextView.setText(drv);
+                                            } else {
+                                                autoCompleteTextView.setText("");
+                                                rbAssigned.setEnabled(false);
+                                                rbChange.setChecked(true);
+                                            }
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (!foundMatch) {
+                                    android.util.Log.d("VehicleInfoDebug", "No match found for cleanSelected='" + autoCompleteVehTextView.getText().toString() + "'");
+                                    autoCompleteTextView.setText("");
+                                    rbAssigned.setEnabled(false);
+                                    rbChange.setChecked(true);
+                                }
+                            } else {
+                                autoCompleteTextView.setText("");
+                                rbAssigned.setEnabled(false);
+                                rbChange.setChecked(true);
+                            }
+                        }
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                        ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
+                        errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno);
+                    }
+                }
+            }
+        });
+        autoCompleteVehTextView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+                textvehiclecount = -1;
+                try {
+                    if (autoCompleteVehTextView.getText().toString().equals("OTHER")) {
+                        autoCompleteTextView.setText("");
+                        rbAssigned.setEnabled(false);
+                        rbChange.setChecked(true);
+                        txt.setVisibility(View.VISIBLE);
+                        editText.setVisibility(View.VISIBLE);
+                    } else {
+                        txt.setVisibility(View.GONE);
+                        editText.setVisibility(View.GONE);
+                        dritxt.setVisibility(View.GONE);
+                        drieditText.setVisibility(View.GONE);
+                        if (result != null && result.contains("VehicleId")) {
+                            final JSONArray jArr = new JSONArray(result);
+                            for (int j = 0; j < jArr.length(); j++) {
+                                JSONObject data = jArr.getJSONObject(j);
+                                if (data.getString("VehicleId").trim().length() > 0) {
+                                    if (autoCompleteVehTextView.getText().toString().trim().length() > 0 && data.getString("VehicleId").equals(autoCompleteVehTextView.getText().toString())) {
+                                        if (!data.getString("Driver").equals("null")) {
+                                            rbAssigned.setEnabled(true);
+                                            rbAssigned.setChecked(true);
+                                            autoCompleteTextView.setText(data.getString("Driver"));
+                                        } else {
+                                            autoCompleteTextView.setText("");
+                                            rbAssigned.setEnabled(false);
+                                            rbChange.setChecked(true);
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                        } else {
+                            autoCompleteTextView.setText("");
+                            rbAssigned.setEnabled(false);
+                            rbChange.setChecked(true);
+                        }
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
+                    errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno);
+                }
+            }
+        });
+
+        zoneautoTxt.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                zoneautoTxt.showDropDown();
+            }
+        });
+        zoneautoTxt.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+                dialog = ProgressDialog.show(VehicleInfo.this, "", "Loading...", true);
+                try {
+                    if (isNetworkAvailable()) {
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                final String towerlocations = webServices.GetPsngrTowerLocations(mobileno, zoneautoTxt.getText().toString(), "");
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        String towerlist = "";
+                                        if (allTowers.contains("TowerName")) {
+                                            try {
+                                                final JSONArray jArr = new JSONArray(towerlocations);
+                                                for (int j = 0; j < jArr.length(); j++) {
+                                                    JSONObject data = jArr.getJSONObject(j);
+                                                    if (data.getString("TowerName").trim().length() > 0) {
+                                                        towerlist = towerlist + data.getString("TowerName") + "#";
+                                                    }
+                                                }
+                                            } catch (Exception e) { }
+                                        }
+                                        setDropdownAdapter(twrautoTxt, towerlist.split("\\#"));
+                                    }
+                                });
+                            }
+                        }).start();
+                    } else {
+                        showInternetErrorDialog();
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
+                    errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno);
+                } finally {
+                    if (dialog != null && dialog.isShowing()) {
+                        dialog.dismiss();
+                    }
+                }
+            }
+        });
+
+        twrautoTxt.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                twrautoTxt.showDropDown();
+            }
+        });
+    }
+
+    private void loadVehicleData(final boolean isRefresh) {
+        if (isRefresh) {
+            textvehiclecount = 0;
+            drivtextvehiclecount = 0;
+            editText.setText("");
+            drieditText.setText("");
+            txt.setVisibility(View.GONE);
+            editText.setVisibility(View.GONE);
+            dritxt.setVisibility(View.GONE);
+            drieditText.setVisibility(View.GONE);
+            autoCompleteVehTextView.setText("");
+            autoCompleteTextView.setText("");
+            zoneautoTxt.setText("");
+            twrautoTxt.setText("");
+            if (rbAssigned != null) {
+                rbAssigned.setEnabled(true);
+                rbAssigned.setChecked(true);
+            }
+            if (txtType != null) {
+                txtType.setText("Assigned Driver");
+            }
+        }
+        if (dialog != null && dialog.isShowing()) {
+            try { dialog.dismiss(); } catch (Exception ignored) { }
+        }
+        dialog = ProgressDialog.show(VehicleInfo.this, "", isRefresh ? "Refreshing..." : "Loading...", true);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (passengerinfo == null) {
+                        Intent i = new Intent(getApplicationContext(), LoginActivity.class);
+                        i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } else {
+                        if (isNetworkAvailable()) {
+                            result = webServices.GetPsngrInfoWithValidation(mobileno, "Vehicles");
+                            allDrivers = webServices.GetPsngrInfoWithValidation(mobileno, "Drivers");
+                            if (accountid != null && accountid.equals(UrlConfig.tata_accountid)) {
+                                allZones = webServices.GetPsngrInfoWithValidation(mobileno, "Zones");
+                                allTowers = webServices.GetPsngrInfoWithValidation(mobileno, "Towers");
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        zonetxt.setVisibility(View.VISIBLE);
+                                        zoneautoTxt.setVisibility(View.VISIBLE);
+                                        twrtxt.setVisibility(View.VISIBLE);
+                                        twrautoTxt.setVisibility(View.VISIBLE);
+                                    }
+                                });
+                            }
+                            String vehiclelist = "";
+                            String zonelist = "";
+                            String towerlist = "";
+                            try {
+                                if (result != null && (result.contains("VehicleId") || result.contains("VehicleID") || result.contains("vehicleId"))) {
+                                    final JSONArray jArr = new JSONArray(result);
+                                    for (int j = 0; j < jArr.length(); j++) {
+                                        JSONObject data = jArr.getJSONObject(j);
+                                        String vId = data.optString("VehicleId", data.optString("VehicleID", data.optString("vehicleId", ""))).trim();
+                                        if (vId.length() > 0) {
+                                            vehiclelist = vehiclelist + vId + "#";
+                                        }
+                                    }
+                                    vehiclelist = vehiclelist + "OTHER";
+                                } else {
+                                    vehiclelist = "OTHER";
+                                }
+                                if (allZones != null && allZones.contains("zone")) {
+                                    final JSONArray jArr = new JSONArray(allZones);
+                                    for (int j = 0; j < jArr.length(); j++) {
+                                        JSONObject data = jArr.getJSONObject(j);
+                                        if (data.getString("zone").trim().length() > 0) {
+                                            zonelist = zonelist + data.getString("zone") + "#";
+                                        }
+                                    }
+                                }
+                                if (allTowers != null && allTowers.contains("TowerName")) {
+                                    final JSONArray jArr = new JSONArray(allTowers);
+                                    for (int j = 0; j < jArr.length(); j++) {
+                                        JSONObject data = jArr.getJSONObject(j);
+                                        if (data.getString("TowerName").trim().length() > 0) {
+                                            towerlist = towerlist + data.getString("TowerName") + "#";
+                                        }
+                                    }
+                                }
+                                final String[] vehicles = vehiclelist.split("\\#");
+                                final String[] zones = zonelist.split("\\#");
+                                final String[] towers = towerlist.split("\\#");
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        setDropdownAdapter(autoCompleteVehTextView, vehicles);
+                                        setDropdownAdapter(zoneautoTxt, zones);
+                                        setDropdownAdapter(twrautoTxt, towers);
+                                        if (isRefresh) {
+                                            Toast.makeText(getApplicationContext(), "Refreshed", Toast.LENGTH_SHORT).show();
+                                        }
+                                    }
+                                });
+                            } catch (Exception e) {
+                                e.printStackTrace();
+                                ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
+                                errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno);
+                            }
+                        } else {
+                            showInternetErrorDialog();
+                        }
+                    }
+                    if (!isRefresh) {
+                        appdata = webServices.GetAppVersion(getApplicationContext().getPackageName());
+                        if (appdata != null) {
+                            try {
+                                if (appdata.contains("VersionCode")) {
+                                    JSONArray array = new JSONArray(appdata);
+                                    JSONObject data = new JSONObject(array.get(0).toString());
+                                    String _version = data.getString("VersionCode");
+                                    if (Integer.parseInt(_version) > BuildConfig.VERSION_CODE)
+                                        showUpdateAlert(Integer.parseInt(data.getString("Priority")), Integer.parseInt(data.getString("StableVersion")));
+                                    if (data.getString("DomainUrl").contains("http") && !UrlConfig.DOMAINURL1.equals(data.getString("DomainUrl"))) {
+                                        UrlConfig.DOMAINURL1 = data.getString("DomainUrl");
+                                        if (data.getString("DomainUrl").contains("https://"))
+                                            UrlConfig.DOMAINURL2 = data.getString("DomainUrl").replace("https://", "http://");
+                                        else
+                                            UrlConfig.DOMAINURL2 = data.getString("DomainUrl").replace("http://", "https://");
+                                    }
+                                }
+                            } catch (JSONException e) {
+                                e.printStackTrace();
+                                ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
+                                errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno + "-" + appdata);
+                            }
+                        } else {
+                            ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
+                            errorRecordSendMail.errorrecordSendMail(appdata + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno + "-GetAppVersion(" + getApplicationContext().getPackageName() + ")");
+                        }
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    ErrorRecordSendMail errorRecordSendMail = new ErrorRecordSendMail();
+                    errorRecordSendMail.errorrecordSendMail(e.toString() + "-VehicleInfo(" + new Exception().getStackTrace()[0].getLineNumber() + ")-" + mobileno);
+                } finally {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!isFinishing() && !isDestroyed() && dialog != null && dialog.isShowing()) {
+                                try { dialog.dismiss(); } catch (Exception ignored) { }
+                            }
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
     public  void openChecklist(final String vehicleWithDriver, final String vehicle){
         runOnUiThread(new Runnable() {
             @Override
@@ -1570,8 +1542,7 @@ public class VehicleInfo extends BaseActivity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        finish();
-                        startActivity(getIntent());
+                        loadVehicleData(true);
                     }
                 });
                 break;

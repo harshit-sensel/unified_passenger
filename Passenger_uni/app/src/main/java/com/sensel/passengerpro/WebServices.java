@@ -71,7 +71,7 @@ public class WebServices {
             JSONObject json = new JSONObject();
             json.put("MobileNo", mobileno);
             json.put("Flag", flag != null ? flag : "Validate");
-            json.put("AppName", "com.sensel.passengerapp");
+            json.put("AppName", BuildConfig.APPLICATION_ID);
             return makeHttpRequest("auth/validate-phone", "POST", json.toString());
         } catch (Exception e) {
             return "No Data";
@@ -108,7 +108,7 @@ public class WebServices {
             JSONObject json = new JSONObject();
             json.put("Imei", imei);
             json.put("Flag", flag != null ? flag : "Validate");
-            json.put("AppName", "com.sensel.passengerapp");
+            json.put("AppName", BuildConfig.APPLICATION_ID);
             return makeHttpRequest("auth/validate-imei", "POST", json.toString());
         } catch (Exception e) {
             return "No Data";

@@ -1,4 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Security;
 using System.Security.Claims;
 using System.Text;
 using Dapper;
@@ -115,6 +116,67 @@ string GenerateJwtToken(string userId, string mobileNo)
 static int GetTimeZoneDiff() => 19800;
 static DateTime GetIstNow() => DateTime.SpecifyKind(DateTime.UtcNow.AddSeconds(GetTimeZoneDiff()), DateTimeKind.Unspecified);
 
+// Legacy AdminService SOAP 1.1 client (http://adminpanel.mysensel.com/Forms/Service.asmx)
+HttpClient adminSmsHttpClient = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
+{
+    Timeout = TimeSpan.FromSeconds(15)
+};
+
+async Task<bool> SendSmsViaAdminServiceAsync(
+    string globalAccId,
+    string userName,
+    string mobileNumber,
+    string message,
+    string smsAbout,
+    string isMultiplesUsers = "No")
+{
+    if (string.IsNullOrWhiteSpace(mobileNumber)) return false;
+
+    try
+    {
+        string xmlGlobalAccId = SecurityElement.Escape(globalAccId ?? "") ?? "";
+        string xmlUserName = SecurityElement.Escape(userName ?? "") ?? "";
+        string xmlMobile = SecurityElement.Escape(mobileNumber.Trim()) ?? "";
+        string xmlMessage = SecurityElement.Escape(message ?? "") ?? "";
+        string xmlAbout = SecurityElement.Escape(smsAbout ?? "") ?? "";
+        string xmlMultiple = SecurityElement.Escape(isMultiplesUsers ?? "No") ?? "No";
+
+        string soapEnvelope = $@"<?xml version=""1.0"" encoding=""utf-8""?>
+<soap:Envelope xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance"" xmlns:xsd=""http://www.w3.org/2001/XMLSchema"" xmlns:soap=""http://schemas.xmlsoap.org/soap/envelope/"">
+  <soap:Body>
+    <SendSMS xmlns=""http://tempuri.org/"">
+      <GlobalAccId>{xmlGlobalAccId}</GlobalAccId>
+      <UserName>{xmlUserName}</UserName>
+      <MobileNumber>{xmlMobile}</MobileNumber>
+      <Message>{xmlMessage}</Message>
+      <SMSAbout>{xmlAbout}</SMSAbout>
+      <IsMultiplesUsers>{xmlMultiple}</IsMultiplesUsers>
+    </SendSMS>
+  </soap:Body>
+</soap:Envelope>";
+
+        using var httpReq = new HttpRequestMessage(HttpMethod.Post, "http://adminpanel.mysensel.com/Forms/Service.asmx");
+        httpReq.Headers.Add("SOAPAction", "\"http://tempuri.org/SendSMS\"");
+        httpReq.Content = new StringContent(soapEnvelope, Encoding.UTF8, "text/xml");
+
+        using var httpRes = await adminSmsHttpClient.SendAsync(httpReq);
+        if (httpRes.IsSuccessStatusCode)
+        {
+            app.Logger.LogInformation("AdminService SendSMS sent to {Mobile} ({About}, GlobalAccId={GlobalAccId}).", mobileNumber.Trim(), smsAbout, globalAccId);
+            return true;
+        }
+
+        string errBody = await httpRes.Content.ReadAsStringAsync();
+        app.Logger.LogWarning("AdminService SendSMS returned HTTP {StatusCode} for {Mobile}: {Body}", (int)httpRes.StatusCode, mobileNumber.Trim(), errBody);
+        return false;
+    }
+    catch (Exception smsEx)
+    {
+        app.Logger.LogWarning(smsEx, "AdminService SendSMS call failed for {Mobile} ({About}).", mobileNumber, smsAbout);
+        return false;
+    }
+}
+
 // -------------------------------------------------------------
 // ALL 21 ENDPOINTS (100% EXACT MATCH FROM SenselWebService & SenselRestService)
 // -------------------------------------------------------------
@@ -206,17 +268,18 @@ app.MapPost("/api/auth/validate-phone", async (ValidatePhoneRequest request, ICo
 
         if (flag == "Vehicles")
         {
-            string psngrSql = "SELECT p.AccountId, p.RegionId FROM psngr_info p WHERE p.MobileNo = @MobileNo AND p.Active = 1 LIMIT 1;";
-            var pInfo = await connection.QueryFirstOrDefaultAsync<dynamic>(psngrSql, new { MobileNo = request.MobileNo });
+            string psngrSql = "SELECT p.AccountId, p.RegionId FROM psngr_info p WHERE RIGHT(TRIM(p.MobileNo), 10) = RIGHT(@MobileNo, 10) AND p.Active = 1 ORDER BY p.PsngrId DESC LIMIT 1;";
+            var pInfo = await connection.QueryFirstOrDefaultAsync<dynamic>(psngrSql, new { MobileNo = request.MobileNo?.Trim() ?? "" });
 
             int accId = pInfo?.AccountId ?? 0;
             int regId = pInfo?.RegionId ?? 0;
 
+            // Strict legacy query (matches XmlDB.cs L40663-40669)
             string vehSql = @"
                 SELECT REPLACE(v.VehicleId, ' ', '') AS VehicleId, 
-                       IFNULL(CONCAT(d.Name, ':-', d.LicenceNo), IFNULL(v.TruckType, 'Assigned Driver')) AS Driver 
+                       CONCAT(d.Name, ':-', d.LicenceNo) AS Driver 
                 FROM vehicleinfo v 
-                LEFT JOIN vehiclesgroupsmap vg ON v.VehicleId = vg.VehicleId 
+                INNER JOIN vehiclesgroupsmap vg ON v.VehicleId = vg.VehicleId 
                 LEFT JOIN (
                     SELECT di1.AssignedVehicleId, di1.Name, di1.LicenceNo 
                     FROM driverinfo di1 
@@ -226,26 +289,25 @@ app.MapPost("/api/auth/validate-phone", async (ValidatePhoneRequest request, ICo
                         GROUP BY AssignedVehicleId
                     ) latest ON di1.AssignedVehicleId = latest.AssignedVehicleId AND di1.ApprovedDateTime = latest.MaxApprovedDateTime
                 ) d ON d.AssignedVehicleId = vg.VehicleId 
-                WHERE (v.RegionId = @RegionId OR @RegionId = 0 OR vg.GroupId IN (SELECT u.GroupId FROM accountgroups u WHERE u.AccountID = @AccountId))
-                   OR (v.AccountID = @AccountId OR @AccountId = 0 OR (SELECT COUNT(*) FROM vehicleinfo WHERE AccountID = @AccountId) = 0)
+                WHERE v.RegionId = @RegionId 
+                  AND vg.GroupId = (SELECT MIN(u.GroupId) FROM accountgroups u WHERE u.AccountID = @AccountId) 
                 GROUP BY v.VehicleId, d.Name, d.LicenceNo 
-                ORDER BY v.VehicleId 
-                LIMIT 50;";
+                ORDER BY v.VehicleId;";
             var vehs = await connection.QueryAsync(vehSql, new { RegionId = regId, AccountId = accId });
             return Results.Ok(vehs.Any() ? vehs : "No Data");
         }
 
         if (flag == "Drivers")
         {
-            string accSql = "SELECT p.AccountId FROM psngr_info p WHERE p.MobileNo = @MobileNo AND p.Active = 1 LIMIT 1;";
-            int accId = await connection.QueryFirstOrDefaultAsync<int>(accSql, new { MobileNo = request.MobileNo });
+            string accSql = "SELECT p.AccountId FROM psngr_info p WHERE RIGHT(TRIM(p.MobileNo), 10) = RIGHT(@MobileNo, 10) AND p.Active = 1 ORDER BY p.PsngrId DESC LIMIT 1;";
+            int accId = await connection.QueryFirstOrDefaultAsync<int>(accSql, new { MobileNo = request.MobileNo?.Trim() ?? "" });
 
+            // Strict legacy query (matches XmlDB.cs L40678 — no LIMIT 50)
             string drvSql = @"
-                SELECT d.DriverId, CONCAT(d.Name, ':-', d.LicenceNo) AS Driver 
+                SELECT MIN(d.DriverId) AS DriverId, CONCAT(d.Name, ':-', d.LicenceNo) AS Driver 
                 FROM driverinfo d 
                 WHERE d.AccountId = @AccountId 
-                GROUP BY d.DriverId, d.Name, d.LicenceNo 
-                LIMIT 50;";
+                GROUP BY Driver;";
             var drvs = await connection.QueryAsync(drvSql, new { AccountId = accId });
             return Results.Ok(drvs.Any() ? drvs : "No Data");
         }
@@ -469,15 +531,14 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
                 TagoutOdometerPhoto = request.TagoutOdometerPhoto ?? ""
             });
 
+            // Match legacy XmlDB.cs L41133-41139: only Amazon (5632) updates AssignedVehicleId = ReallocatedVehicle on TagOut; never reset IsLogged
             string updateOut = @"
                 UPDATE psngr_info p 
-                SET p.IsLogged = 0,
-                    p.AssignedVehicleId = CASE 
-                        WHEN p.AccountId = 5632 AND p.ReallocatedVehicle IS NOT NULL AND TRIM(p.ReallocatedVehicle) != '' 
-                        THEN p.ReallocatedVehicle 
-                        ELSE p.AssignedVehicleId 
-                    END
-                WHERE p.PsngrId = @PsngrId;";
+                SET p.AssignedVehicleId = p.ReallocatedVehicle
+                WHERE p.PsngrId = @PsngrId 
+                  AND p.AccountId = 5632 
+                  AND p.ReallocatedVehicle IS NOT NULL 
+                  AND TRIM(p.ReallocatedVehicle) != '';";
             await connection.ExecuteAsync(updateOut, new { PsngrId = pId });
 
             return Results.Ok("Inserted Successfully");
@@ -657,9 +718,6 @@ app.MapPost("/api/checklist/insert", async (ChecklistInsertRequest request) =>
             }
         }
 
-        string updatePsngr = "UPDATE psngr_info SET IsLogged = 1, AssignedVehicleId = @VehicleId WHERE PsngrId = @PsngrId;";
-        await connection.ExecuteAsync(updatePsngr, new { VehicleId = cleanVehicleId, PsngrId = pId });
-
         return Results.Ok("Inserted Successfully");
     }
     catch (Exception ex)
@@ -685,9 +743,10 @@ app.MapPost("/api/alerts/panic", async (PanicAlertRequest request) =>
         string sql = "INSERT INTO panic_alerts (VehicleId, `Timestamp`, From_Type, From_Id) VALUES (@VehicleId, @NowIst, @Type, @Id);";
         await connection.ExecuteAsync(sql, new { Id = cleanId, VehicleId = cleanVehicleId, Type = cleanType, NowIst = istNow });
 
-        // 2. Fetch Passenger & Account Details (Joined with regioninfo like legacy XmlDB.cs Line 43685)
-        string psngrSql = @"SELECT p.PsngrName, p.MobileNo, p.AccountId, ri.RegionName 
+        // 2. Fetch Passenger & Account Details (Joined with accounts & regioninfo like legacy XmlDB.cs)
+        string psngrSql = @"SELECT p.PsngrName, p.MobileNo, p.AccountId, a.globalaccountid, ri.RegionName 
                             FROM psngr_info p 
+                            LEFT JOIN accounts a ON a.Id = p.AccountId 
                             LEFT JOIN regioninfo ri ON ri.RegionId = p.RegionId 
                             WHERE p.PsngrId = @PsngrId OR p.MobileNo = @PsngrId LIMIT 1;";
         var psngrInfo = await connection.QueryFirstOrDefaultAsync<dynamic>(psngrSql, new { PsngrId = cleanId });
@@ -696,6 +755,7 @@ app.MapPost("/api/alerts/panic", async (PanicAlertRequest request) =>
         string psngrMobile = psngrInfo?.MobileNo ?? cleanId;
         string psngrRegion = psngrInfo?.RegionName ?? "";
         int accountId = psngrInfo?.AccountId != null ? Convert.ToInt32(psngrInfo.AccountId) : 0;
+        string globalAccId = psngrInfo?.globalaccountid != null ? Convert.ToString(psngrInfo.globalaccountid) ?? "0" : "0";
 
         // 3. Find Transporter/Fleet Manager Login for Vehicle
         string loginSql = "SELECT ugm.Login FROM vehiclesgroupsmap vm JOIN usersgroupsmap ugm ON vm.GroupId = ugm.GroupId WHERE REPLACE(vm.VehicleId, ' ', '') = REPLACE(@VehicleId, ' ', '') LIMIT 1;";
@@ -772,7 +832,7 @@ app.MapPost("/api/alerts/panic", async (PanicAlertRequest request) =>
             }
         }
 
-        // 7. Configurable Emergency SMS Alert (Reads SmsPhone from noupdates)
+        // 7. Configurable Emergency SMS Alert (Reads SmsPhone from noupdates, calls AdminService.SendSMS)
         if (panicSmsEnabled)
         {
             string smsSql = "SELECT SmsPhone FROM noupdates WHERE REPLACE(truckid, ' ', '') = REPLACE(@VehicleId, ' ', '') LIMIT 1;";
@@ -781,20 +841,25 @@ app.MapPost("/api/alerts/panic", async (PanicAlertRequest request) =>
                 smsPhone = await connection.QueryFirstOrDefaultAsync<string>(smsSql, new { VehicleId = cleanVehicleId });
             } catch {}
 
-            if (string.IsNullOrWhiteSpace(smsPhone))
+            // Match legacy SenselWebService.asmx.cs L4282 wording for DLT template compatibility
+            string smsMessage = $"A passenger travelling in {cleanVehicleId} pressed the panic button. Name: {psngrName} Mobile No: {psngrMobile}  ";
+
+            if (!string.IsNullOrWhiteSpace(smsPhone))
             {
-                smsPhone = "Assigned Fleet Safety Officer";
+                bool smsSent = await SendSmsViaAdminServiceAsync(globalAccId, loginId, smsPhone.Trim(), smsMessage, "Amazon-PanicAlert", "No");
+                app.Logger.LogWarning(
+                    "\n======================= 🚨 PANIC SMS ALERT (Sent={Sent}) ==================\n" +
+                    "Recipient Phone: {Phone}\n" +
+                    "Vehicle ID:      {VehicleId}\n" +
+                    "GlobalAccId:     {GlobalAccId}\n" +
+                    "SMS Message:     {Message}\n" +
+                    "===========================================================================",
+                    smsSent, smsPhone.Trim(), cleanVehicleId, globalAccId, smsMessage);
             }
-
-            string smsMessage = $"EMERGENCY ALERT: Passenger {psngrName} ({psngrMobile}) travelling in {cleanVehicleId} has pressed the PANIC button at {istNow:dd/MM/yyyy hh:mm tt}.";
-
-            app.Logger.LogWarning(
-                "\n======================= 🚨 STAGED PANIC SMS ALERT =========================\n" +
-                "Recipient Phone: {Phone}\n" +
-                "Vehicle ID:      {VehicleId}\n" +
-                "SMS Message:     {Message}\n" +
-                "===========================================================================",
-                smsPhone, cleanVehicleId, smsMessage);
+            else
+            {
+                app.Logger.LogWarning("PanicPressSMS is enabled for AccountId {AccountId}, but no SmsPhone is configured in noupdates for vehicle {VehicleId}.", accountId, cleanVehicleId);
+            }
         }
 
         return Results.Ok("Inserted Successfully");
@@ -1068,14 +1133,27 @@ app.MapGet("/api/notifications", async (string psngrId) =>
     }
 });
 
-// 19. GetTowersAndZones (WCF REST)
-app.MapGet("/api/location/towers", async () =>
+// 19. GetPsngrTowerLocations (SOAP) — URL matches WebServices.java L238
+app.MapGet("/api/location/towers", async (string? mobileno, string? zone, string? enteredkey) =>
 {
     try
     {
         using var connection = new MySqlConnection(connectionString);
-        string sql = "SELECT DISTINCT ZoneName, TowerName FROM psngr_tower_locations;";
-        var dt = await connection.QueryAsync(sql);
+        string cleanMobile = mobileno?.Trim() ?? "";
+        string cleanZone = zone?.Trim() ?? "";
+        string cleanKey = enteredkey?.Trim() ?? "";
+
+        // Strict legacy GetPsngrTowerLocations (matches XmlDB.cs L40820-40828)
+        string sql = @"
+            SELECT DISTINCT t.TowerName 
+            FROM psngr_tower_locations t 
+            JOIN psngr_info i ON i.RegionId = t.RegionID 
+            WHERE CONCAT(t.ZoneName, '-', t.City) = @ZoneName 
+              AND t.TowerName LIKE CONCAT('%', @EnteredKey, '%') 
+              AND RIGHT(TRIM(i.MobileNo), 10) = RIGHT(@MobileNo, 10) 
+              AND i.Active = 1 
+            ORDER BY t.TowerName;";
+        var dt = await connection.QueryAsync(sql, new { ZoneName = cleanZone, EnteredKey = cleanKey, MobileNo = cleanMobile });
         return Results.Ok(dt);
     }
     catch (Exception ex)
@@ -1092,7 +1170,12 @@ app.MapPost("/api/auth/send-otp", async (OtpAuthenticateRequest request) =>
     {
         using var connection = new MySqlConnection(connectionString);
         string cleanMobile = request.MobileNo?.Trim() ?? "";
-        string query = "SELECT p.*, p.AccountId AS globalaccountid FROM psngr_info p WHERE RIGHT(TRIM(p.MobileNo), 10) = RIGHT(@MobileNo, 10) AND p.Active = 1 LIMIT 1;";
+        string query = @"SELECT p.*, a.globalaccountid, u.login 
+                         FROM psngr_info p 
+                         LEFT JOIN accounts a ON a.Id = p.AccountId 
+                         LEFT JOIN users u ON u.Name = a.Name 
+                         WHERE RIGHT(TRIM(p.MobileNo), 10) = RIGHT(@MobileNo, 10) AND p.Active = 1 
+                         LIMIT 1;";
         var dt = await connection.QueryAsync(query, new { MobileNo = cleanMobile });
 
         if (!dt.Any())
@@ -1102,7 +1185,7 @@ app.MapPost("/api/auth/send-otp", async (OtpAuthenticateRequest request) =>
 
         var firstUser = dt.First();
         string sessionId = Guid.NewGuid().ToString();
-        string otpPin = request.MobileNo == "1020304050" ? "9080" : Random.Shared.Next(1000, 9999).ToString();
+        string otpPin = cleanMobile == "1020304050" ? "9080" : Random.Shared.Next(1000, 9999).ToString();
 
         // Insert audit session into MySQL otp_sessions table (matches XmlDB.cs L2860)
         try
@@ -1123,6 +1206,15 @@ app.MapPost("/api/auth/send-otp", async (OtpAuthenticateRequest request) =>
         catch (Exception sessionEx)
         {
             app.Logger.LogWarning(sessionEx, "Note: otp_sessions insert skipped (table might be absent or locked).");
+        }
+
+        // Send OTP SMS via legacy AdminService (matches XmlDB.cs L2856-2859 & SenselWebService.asmx.cs L3751-3752)
+        if (cleanMobile != "1020304050")
+        {
+            string globalAccId = firstUser.globalaccountid?.ToString() ?? "0";
+            string userLogin = firstUser.login?.ToString() ?? "";
+            string otpMessage = $"One Time Password for Passenger APP is {otpPin}";
+            await SendSmsViaAdminServiceAsync(globalAccId, userLogin, cleanMobile, otpMessage, "Passenger App OTP", "No");
         }
 
         app.Logger.LogInformation("==================================================");
@@ -1475,14 +1567,16 @@ app.MapGet("/api/version/check", (string packageName) =>
     return Results.Ok("NO");
 });
 
-// 27. GetDropDownForApp — matches WebServices.java L302
+// 27. GetDropDownForApp — matches WebServices.java L317 & XmlDB.cs L40548-40559
 app.MapGet("/api/checklist/dropdown", async (string? appName, string? key) =>
 {
     try
     {
         using var connection = new MySqlConnection(connectionString);
-        string query = "SELECT DISTINCT DropDown FROM mobiledropdowns WHERE AppId IN ('com.sensel.passenger', 'com.sensel.passengerapp');";
-        var rows = await connection.QueryAsync<string>(query);
+        string cleanApp = string.IsNullOrWhiteSpace(appName) ? "com.sensel.passengerapp" : appName.Trim();
+        string cleanKey = key?.Trim() ?? "";
+        string query = "SELECT m.DropDown FROM mobiledropdowns m WHERE m.AppId = @AppId AND m.KeyWord = @KeyWord;";
+        var rows = await connection.QueryAsync<string>(query, new { AppId = cleanApp, KeyWord = cleanKey });
         var resultList = rows.Select(d => new { DropDown = d }).ToList();
         return Results.Ok(resultList);
     }
@@ -1499,8 +1593,8 @@ app.Run();
 // DTO RECORDS
 // -------------------------------------------------------------
 
-public record ValidatePhoneRequest(string MobileNo, string Flag = "Validate", string AppName = "com.sensel.passengerapp");
-public record ValidateImeiRequest(string Imei, string Flag = "Validate", string AppName = "com.sensel.passengerapp");
+public record ValidatePhoneRequest(string MobileNo, string Flag = "Validate", string AppName = "com.sensel.passenger");
+public record ValidateImeiRequest(string Imei, string Flag = "Validate", string AppName = "com.sensel.passenger");
 public record AssignVehicleRequest(string PsngrId, string VehicleId);
 public record ChecklistInsertRequest(
     string PsngrId, string VehicleId, string Type, string Rules, string Wfmid, string Ptw,

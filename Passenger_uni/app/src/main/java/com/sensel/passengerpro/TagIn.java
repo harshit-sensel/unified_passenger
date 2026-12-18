@@ -204,7 +204,7 @@ public class TagIn extends BaseActivity {
                     }
                     else{
                         if(isNetworkAvailable()){
-                            String dropDwn = webServices.GetDropDownForApp("com.sensel.passenger");
+                            String dropDwn = webServices.GetDropDownForApp("com.sensel.passengerapp", "nokiaWfmtask");
                             ArrayList options = new ArrayList();
                             options.add("Select");
                             if (dropDwn != null && dropDwn.startsWith("[")) {
