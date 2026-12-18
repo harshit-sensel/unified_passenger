@@ -101,25 +101,6 @@ public class WebServices {
         }
     }
 
-
-    // 2. IMEI Silent Auto-Login Validation
-    public String GetPsngrInfoWithValidationWithImei(String imei, String flag) {
-        try {
-            JSONObject json = new JSONObject();
-            json.put("Imei", imei);
-            json.put("Flag", flag != null ? flag : "Validate");
-            json.put("AppName", BuildConfig.APPLICATION_ID);
-            return makeHttpRequest("auth/validate-imei", "POST", json.toString());
-        } catch (Exception e) {
-            return "No Data";
-        }
-    }
-
-    // Overload for 3 parameters
-    public String GetPsngrInfoWithValidationWithImei(String imei, String flag, String appName) {
-        return GetPsngrInfoWithValidationWithImei(imei, flag);
-    }
-
     // 3. Vehicle Telemetry Position
     public String GetVehiclePositionForPsngrApp(String psngrID, String vehicleId) {
         return makeHttpRequest("vehicle/position?psngrID=" + psngrID + "&vehicleId=" + vehicleId, "GET", null);

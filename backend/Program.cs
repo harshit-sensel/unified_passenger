@@ -482,40 +482,6 @@ app.MapPost("/api/auth/get-menus", async (GetMenusRequest request) =>
     }
 });
 
-// 3. GetPsngrInfoWithValidation_IMEI (Auto-Login SOAP)
-app.MapPost("/api/auth/validate-imei", async (ValidateImeiRequest request) =>
-{
-    if (string.IsNullOrWhiteSpace(request.Imei))
-    {
-        return Results.Ok("No Data");
-    }
-
-    try
-    {
-        using var connection = new MySqlConnection(connectionString);
-        string query = @"
-            SELECT p.* 
-            FROM psngr_info p 
-            INNER JOIN vehicles v ON v.AccountID = p.AccountId
-            WHERE v.VehicleID = @Imei AND p.Active = 1
-            LIMIT 1;";
-
-        var dt = await connection.QueryAsync(query, new { Imei = request.Imei });
-
-        if (!dt.Any())
-        {
-            return Results.Ok("No Data");
-        }
-
-        return Results.Ok(dt);
-    }
-    catch (Exception ex)
-    {
-        app.Logger.LogError(ex, "Error executing GetPsngrInfoWithValidation_IMEI.");
-        return Results.Ok("No Data");
-    }
-});
-
 // 4. UpdatePsngrVehicleId (SOAP)
 app.MapPost("/api/passenger/assign-vehicle", async (AssignVehicleRequest request) =>
 {
@@ -1830,7 +1796,6 @@ app.Run();
 // -------------------------------------------------------------
 
 public record ValidatePhoneRequest(string MobileNo, string Flag = "Validate", string AppName = "com.sensel.passenger");
-public record ValidateImeiRequest(string Imei, string Flag = "Validate", string AppName = "com.sensel.passenger");
 public record AssignVehicleRequest(string PsngrId, string VehicleId);
 public record ChecklistInsertRequest(
     string PsngrId, string VehicleId, string Type, string Rules, string Wfmid, string Ptw,
