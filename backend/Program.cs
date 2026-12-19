@@ -490,12 +490,12 @@ app.MapPost("/api/passenger/assign-vehicle", async (AssignVehicleRequest request
         using var connection = new MySqlConnection(connectionString);
         string sql = "UPDATE psngr_info SET AssignedVehicleId = @VehicleId WHERE PsngrId = @PsngrId;";
         int rows = await connection.ExecuteAsync(sql, new { VehicleId = request.VehicleId, PsngrId = request.PsngrId });
-        return Results.Ok(rows > 0 ? "Success" : "Failed");
+        return Results.Text(rows > 0 ? "Updated Successfully" : "Failed to insert");
     }
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "Error updating passenger vehicle ID.");
-        return Results.Ok("Failed");
+        return Results.Text("Failed to insert");
     }
 });
 
@@ -1379,7 +1379,7 @@ app.MapPost("/api/vehicle/gps-check", async (GpsCheckRequest request) =>
         // MUST satisfy BOTH: Company feature enabled AND user is an Engineer
         if (!hasProximityMenu || !isEngineer)
         {
-            return Results.Ok("Allow@&@No Need of GPS Check@&@0");
+            return Results.Text("Allow@&@No Need of GPS Check@&@0");
         }
 
         // 2. Fetch live vehicle telemetry from lastupdtdata
@@ -1389,7 +1389,7 @@ app.MapPost("/api/vehicle/gps-check", async (GpsCheckRequest request) =>
 
         if (vehData == null)
         {
-            return Results.Ok("Allow@&@No update of vehicle is available within the system@&@0");
+            return Results.Text("Allow@&@No update of vehicle is available within the system@&@0");
         }
 
         DateTime vehLastUpdt = Convert.ToDateTime(vehData.timestamp);
@@ -1444,12 +1444,12 @@ app.MapPost("/api/vehicle/gps-check", async (GpsCheckRequest request) =>
                 Remarks = remarks
             });
 
-        return Results.Ok($"{status}@&@{remarks}@&@{logId}");
+        return Results.Text($"{status}@&@{remarks}@&@{logId}");
     }
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "Error in /api/vehicle/gps-check");
-        return Results.Ok("Block@&@Service issue contact admin Or Try Again@&@0");
+        return Results.Text("Block@&@Service issue contact admin Or Try Again@&@0");
     }
 });
 
@@ -1467,7 +1467,7 @@ app.MapPost("/api/vehicle/proximity-check", async (ProximityCheckRequest request
 
         if (vehData == null)
         {
-            return Results.Ok("Block-No update of vehicle is available within the system");
+            return Results.Text("Block-No update of vehicle is available within the system");
         }
 
         DateTime vehLastUpdt = Convert.ToDateTime(vehData.timestamp);
@@ -1531,12 +1531,12 @@ app.MapPost("/api/vehicle/proximity-check", async (ProximityCheckRequest request
                 Remarks = remarks
             });
 
-        return Results.Ok($"{status}-{remarks}");
+        return Results.Text($"{status}-{remarks}");
     }
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "Error in /api/vehicle/proximity-check");
-        return Results.Ok("Block-Service issue contact admin Or Try Again");
+        return Results.Text("Block-Service issue contact admin Or Try Again");
     }
 });
 
