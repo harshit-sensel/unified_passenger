@@ -924,20 +924,31 @@ app.MapPost("/api/notifications/read", async (NotificationsReadRequest request) 
     }
 });
 
-// 10. CheckPsngrTowerLocation (SOAP)
+// 10. CheckPsngrTowerLocation (SOAP — matches XmlDB.cs L40830-40837)
 app.MapPost("/api/location/check-tower", async (CheckTowerRequest request) =>
 {
     try
     {
         using var connection = new MySqlConnection(connectionString);
-        string sql = "SELECT * FROM psngr_tower_locations WHERE TowerName = @TowerName LIMIT 1;";
-        var dt = await connection.QueryAsync(sql, new { TowerName = request.TowerName });
-        return Results.Ok(dt.Any() ? dt : "No Data");
+        string cleanMobile = request.MobileNo?.Trim() ?? "";
+        string cleanTower = request.TowerName?.Trim() ?? "";
+        if (string.IsNullOrEmpty(cleanTower))
+        {
+            return Results.Text("false");
+        }
+        string sql = @"SELECT COUNT(*) 
+                       FROM psngr_info p 
+                       JOIN psngr_tower_locations t ON t.RegionID = p.RegionId 
+                       WHERE RIGHT(TRIM(p.MobileNo), 10) = RIGHT(@MobileNo, 10) 
+                         AND p.Active = 1 
+                         AND t.TowerName = @TowerName;";
+        int count = await connection.ExecuteScalarAsync<int>(sql, new { MobileNo = cleanMobile, TowerName = cleanTower });
+        return Results.Text(count > 0 ? "true" : "false");
     }
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "Error checking tower location.");
-        return Results.Ok("No Data");
+        return Results.Text("false");
     }
 });
 
