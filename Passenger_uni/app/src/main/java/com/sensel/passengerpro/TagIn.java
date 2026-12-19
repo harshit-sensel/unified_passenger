@@ -102,6 +102,7 @@ public class TagIn extends BaseActivity {
     private static final int MY_PERMISSIONS_REQUEST_READ_LOCATION = 101;
     private static final int MY_PERMISSIONS_REQUEST_CAMERA = 102;
     private CheckListDesign pendingCameraAdapter = null;
+    private CheckListDesign checklistAdapter = null;
     private int pendingCameraPosition = -1;
 
     private static final int CAMERA_CAPTURE_IMAGE_REQUEST_CODE = 100;
@@ -300,8 +301,8 @@ public class TagIn extends BaseActivity {
                                 runOnUiThread(new Runnable() {
                                     @Override
                                     public void run() {
-                                        //CheckListDesign adapter = new CheckListDesign(TagIn.this, rules, ruleIds,ruleTypes);
-                                        CheckListDesign adapter = new CheckListDesign(TagIn.this, rules, ruleIds,ruleTypes);
+                                        final CheckListDesign adapter = new CheckListDesign(TagIn.this, rules, ruleIds,ruleTypes);
+                                        checklistAdapter = adapter;
                                         View footerView = getLayoutInflater().inflate(R.layout.activity_button, null);
                                         ListView list = (ListView) findViewById(R.id.listRules);
                                          btn_tagin_ref = (Button) footerView.findViewById(R.id.btn_tagin);
@@ -327,20 +328,40 @@ public class TagIn extends BaseActivity {
                                                          public void run() {
                                                              validateRules = CheckListDesign.strRules;
                                                              boolean validation = true;
+                                                             String missingReason = "Please complete all required checklist items.";
                                                              if (capturedWfmTask.isEmpty()) {
                                                                  validation = false;
+                                                                 missingReason = "Please select a WFM Task.";
                                                              }
                                                              else {
                                                                  for (int i = 0; i < validateRules.length; i++) {
                                                                      if (validateRules[i] == null && ruleTypes[i].equals("Radio")) {
                                                                          validation = false;
+                                                                         missingReason = "Please answer all Yes/No checklist questions.";
                                                                          break;
-                                                                     } else if ((validateRules[i] == null || validateRules[i].trim().isEmpty() || "No Configuration".equalsIgnoreCase(validateRules[i])) && ruleTypes[i].equals("FileUpload")) {
-                                                                         validation = false;
-                                                                         break;
+                                                                     } else if (ruleTypes[i].equals("FileUpload")) {
+                                                                         boolean hasPhotoFile = CheckListDesign.imagePaths != null && CheckListDesign.imagePaths.containsKey(i);
+                                                                         boolean hasPhotoFlag = validateRules[i] != null && !validateRules[i].trim().isEmpty() && !"No Configuration".equalsIgnoreCase(validateRules[i]);
+                                                                         if (!hasPhotoFile && !hasPhotoFlag) {
+                                                                             validation = false;
+                                                                             missingReason = "Please capture all required checklist photos.";
+                                                                             break;
+                                                                         }
+                                                                         if (hasPhotoFile && !hasPhotoFlag) {
+                                                                             validateRules[i] = "ImageCaptured";
+                                                                         }
                                                                      } else if (validateRules[i] == null && ruleTypes[i].equals("Text"))
                                                                          validateRules[i] = " ";
                                                                  }
+                                                            }
+                                                            if (!validation) {
+                                                                final String msg = missingReason;
+                                                                runOnUiThread(new Runnable() {
+                                                                    @Override
+                                                                    public void run() {
+                                                                        Toast.makeText(getApplicationContext(), msg, Toast.LENGTH_SHORT).show();
+                                                                    }
+                                                                });
                                                             }
                                                             if (validation) {
                                                                 runOnUiThread(new Runnable() {
@@ -554,31 +575,30 @@ public class TagIn extends BaseActivity {
             if (position >= 0 && CheckListDesign.imagecapturepath != null && !CheckListDesign.imagecapturepath.isEmpty()) {
                 File imgFile = new File(CheckListDesign.imagecapturepath);
                 if (imgFile.exists() && imgFile.length() > 0) {
-                    CheckListDesign.imagePaths.put(position, CheckListDesign.imagecapturepath);
-                    CheckListDesign.saveDraft(TagIn.this, vehicle);
-                    if (CheckListDesign.imageUpdateListener != null) {
-                        CheckListDesign.imageUpdateListener.onImageUpdated(position);
-                    }
+                    CheckListDesign.saveCapturedImage(position, CheckListDesign.imagecapturepath, TagIn.this, vehicle);
                 }
             }
-            displayCapturedImages();
-            checkTagInFormValidation();
+            if (CheckListDesign.imageUpdateListener == null) {
+                displayCapturedImages();
+                checkTagInFormValidation();
+            }
         }
     }
 
     public void displayCapturedImages() {
         LinearLayout imageContainer = findViewById(R.id.image_container); // Make sure this is defined in your XML
+        if (imageContainer == null) return;
         imageContainer.removeAllViews(); // Clear existing images
 
         for (Map.Entry<Integer, String> entry : CheckListDesign.imagePaths.entrySet()) {
             String imagePath = entry.getValue();
-            Bitmap bitmap = BitmapFactory.decodeFile(imagePath);
-
-            ImageView imageView = new ImageView(this);
-            imageView.setImageBitmap(bitmap);
-            imageView.setPadding(8, 8, 8, 8);
-
-            imageContainer.addView(imageView);
+            Bitmap bitmap = CheckListDesign.decodeSampledThumbnail(imagePath, 240, 240);
+            if (bitmap != null) {
+                ImageView imageView = new ImageView(this);
+                imageView.setImageBitmap(bitmap);
+                imageView.setPadding(8, 8, 8, 8);
+                imageContainer.addView(imageView);
+            }
         }
     }
     public void InsertTaging() {
@@ -985,9 +1005,17 @@ public class TagIn extends BaseActivity {
             isFormValid = false;
         } else if (currentRules != null && ruleTypes != null) {
             for (int i = 0; i < currentRules.length; i++) {
-                if (i < ruleTypes.length && currentRules[i] == null && "Radio".equals(ruleTypes[i])) {
+                if (i >= ruleTypes.length) break;
+                if ("Radio".equals(ruleTypes[i]) && currentRules[i] == null) {
                     isFormValid = false;
                     break;
+                } else if ("FileUpload".equals(ruleTypes[i])) {
+                    boolean hasPhotoFile = CheckListDesign.imagePaths != null && CheckListDesign.imagePaths.containsKey(i);
+                    boolean hasPhotoFlag = currentRules[i] != null && !currentRules[i].trim().isEmpty() && !"No Configuration".equalsIgnoreCase(currentRules[i]);
+                    if (!hasPhotoFile && !hasPhotoFlag) {
+                        isFormValid = false;
+                        break;
+                    }
                 }
             }
         }

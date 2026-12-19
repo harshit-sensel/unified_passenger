@@ -298,7 +298,7 @@ public class CheckListDesign extends ArrayAdapter<String> {
             imageView.setVisibility(View.VISIBLE);
 
             if (imagePaths != null && imagePaths.containsKey(position)) {
-                Bitmap bitmap = BitmapFactory.decodeFile(imagePaths.get(position));
+                Bitmap bitmap = decodeSampledThumbnail(imagePaths.get(position), 240, 240);
                 if (bitmap != null) {
                     imageView.setImageBitmap(bitmap);
                 } else {
@@ -333,22 +333,7 @@ public class CheckListDesign extends ArrayAdapter<String> {
                 }
             } else if (ruleTypes[position].equals("Text")) {
                 editText.setText(strRules[position]);
-            } else if (ruleTypes[position].equals("FileUpload")) {
-                imageView.setVisibility(View.VISIBLE);
-                if (imagePaths != null && imagePaths.containsKey(position)) {
-                    Bitmap bitmap = BitmapFactory.decodeFile(imagePaths.get(position));
-                    if (bitmap != null) {
-                        imageView.setImageBitmap(bitmap);
-                    } else {
-                        imageView.setImageResource(R.drawable.file_add);
-                    }
-                } else {
-                    imageView.setImageResource(R.drawable.file_add);
-                }
-                imageView.setOnClickListener(v -> {
-                    dispatchTakePictureIntent(position);
-                });
-            } else {
+            } else if (!ruleTypes[position].equals("FileUpload")) {
                 imageView.setVisibility(View.GONE);
             }
         }
@@ -418,6 +403,32 @@ public class CheckListDesign extends ArrayAdapter<String> {
         }
     }
 
+    public static Bitmap decodeSampledThumbnail(String imagePath, int reqWidth, int reqHeight) {
+        if (imagePath == null || imagePath.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(imagePath, bounds);
+            if (bounds.outHeight <= 0 || bounds.outWidth <= 0) {
+                return null;
+            }
+            int inSampleSize = 1;
+            int halfHeight = bounds.outHeight / 2;
+            int halfWidth = bounds.outWidth / 2;
+            while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
+                inSampleSize *= 2;
+            }
+            BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+            decodeOpts.inSampleSize = inSampleSize;
+            return BitmapFactory.decodeFile(imagePath, decodeOpts);
+        } catch (Exception | OutOfMemoryError e) {
+            e.printStackTrace();
+            return null;
+        }
+    }
+
     public static void saveCapturedImage(int position, String imagePath) {
         saveCapturedImage(position, imagePath, null, null);
     }
@@ -470,7 +481,7 @@ public class CheckListDesign extends ArrayAdapter<String> {
     }
 
     private String[] getFileNameAndFormat(String fileName) {
-        return new String[]{fileName, "PNG"};
+        return new String[]{fileName, "jpg"};
     }
 
     private File createImageFile() throws IOException {
@@ -481,7 +492,7 @@ public class CheckListDesign extends ArrayAdapter<String> {
         String imageFileName = getFileNameFromFullPath();
         String[] FileName = getFileNameAndFormat(imageFileName);
 
-        File image = new File(storageDir, FileName[0] + ".PNG");
+        File image = new File(storageDir, FileName[0] + "." + FileName[1]);
         imagecapturepath = image.getAbsolutePath();
         return image;
     }

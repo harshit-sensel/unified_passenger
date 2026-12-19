@@ -3,9 +3,7 @@ package com.sensel.passengerpro;
 import android.annotation.TargetApi;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
 import android.graphics.Matrix;
-import android.graphics.Paint;
 import android.media.ExifInterface;
 import android.os.Build;
 import android.os.Environment;
@@ -33,129 +31,97 @@ public class FileUpload {
 
 
     public String compressImage(String imageUri) {
-
-        // String filePath = getRealPathFromURI(imageUri);
         String filePath = imageUri;
+        Bitmap bmp = null;
         Bitmap scaledBitmap = null;
 
         BitmapFactory.Options options = new BitmapFactory.Options();
-
-//      by setting this field as true, the actual bitmap pixels are not loaded in the memory. Just the bounds are loaded. If
-//      you try the use the bitmap here, you will get null.
         options.inJustDecodeBounds = true;
-        Bitmap bmp = BitmapFactory.decodeFile(filePath, options);
+        BitmapFactory.decodeFile(filePath, options);
 
         int actualHeight = options.outHeight;
         int actualWidth = options.outWidth;
-        Log.d("ImageSize:","image"+actualHeight);
-        Log.d("ImageSize:","image"+actualWidth);
+        if (actualHeight <= 0 || actualWidth <= 0) {
+            return filePath;
+        }
+        Log.d("ImageSize:", "original " + actualWidth + "x" + actualHeight);
 
-
-
-//      max Height and width values of the compressed image is taken as 816x612
-
-        float maxHeight = 816.0f;
-        float maxWidth = 612.0f;
-        float imgRatio = actualWidth / actualHeight;
-        float maxRatio = maxWidth / maxHeight;
-
-//      width and height values are set maintaining the aspect ratio of the image
-
-        if (actualHeight > maxHeight || actualWidth > maxWidth) {
-            if (imgRatio < maxRatio) {
-                imgRatio = maxHeight / actualHeight;
-                actualWidth = (int) (imgRatio * actualWidth);
-                actualHeight = (int) maxHeight;
-            } else if (imgRatio > maxRatio) {
-                imgRatio = maxWidth / actualWidth;
-                actualHeight = (int) (imgRatio * actualHeight);
-                actualWidth = (int) maxWidth;
-            } else {
-                actualHeight = (int) maxHeight;
-                actualWidth = (int) maxWidth;
-
-            }
+        // Preserve full frame & aspect ratio up to 1600px on the longest side for crisp, readable photos
+        float maxDimension = 1600.0f;
+        float longestSide = Math.max(actualWidth, actualHeight);
+        if (longestSide > maxDimension) {
+            float scale = maxDimension / longestSide;
+            actualWidth = Math.max(1, Math.round(actualWidth * scale));
+            actualHeight = Math.max(1, Math.round(actualHeight * scale));
         }
 
-//      setting inSampleSize value allows to load a scaled down version of the original image
-
         options.inSampleSize = calculateInSampleSize(options, actualWidth, actualHeight);
-
-//      inJustDecodeBounds set to false to load the actual bitmap
         options.inJustDecodeBounds = false;
-
-//      this options allow android to claim the bitmap memory if it runs low on memory
-        options.inPurgeable = true;
-        options.inInputShareable = true;
         options.inTempStorage = new byte[16 * 1024];
 
         try {
-//          load the bitmap from its path
             bmp = BitmapFactory.decodeFile(filePath, options);
-        } catch (OutOfMemoryError exception) {
-            exception.printStackTrace();
-
-        }
-        try {
-            scaledBitmap = Bitmap.createBitmap(actualWidth, actualHeight, Bitmap.Config.ARGB_8888);
-        } catch (OutOfMemoryError exception) {
-            exception.printStackTrace();
-        }
-
-        float ratioX = actualWidth / (float) options.outWidth;
-        float ratioY = actualHeight / (float) options.outHeight;
-        float middleX = actualWidth / 2.0f;
-        float middleY = actualHeight / 2.0f;
-
-        Matrix scaleMatrix = new Matrix();
-        scaleMatrix.setScale(ratioX, ratioY, middleX, middleY);
-
-        Canvas canvas = new Canvas(scaledBitmap);
-        canvas.setMatrix(scaleMatrix);
-        //canvas.drawBitmap(bmp, middleX - bmp.getWidth() / 2, middleY - bmp.getHeight() / 2, new Paint(Paint.FILTER_BITMAP_FLAG));
-        canvas.drawBitmap(bmp, middleX - bmp.getWidth() / 4, middleY - bmp.getHeight() / 4, new Paint(Paint.FILTER_BITMAP_FLAG));
-
-//      check the rotation of the image and display it properly
-        ExifInterface exif;
-        try {
-            exif = new ExifInterface(filePath);
-
-            int orientation = exif.getAttributeInt(
-                    ExifInterface.TAG_ORIENTATION, 0);
-            Log.d("EXIF", "Exif: " + orientation);
-            Matrix matrix = new Matrix();
-            if (orientation == 6) {
-                matrix.postRotate(90);
-                Log.d("EXIF", "Exif: " + orientation);
-            } else if (orientation == 3) {
-                matrix.postRotate(180);
-                Log.d("EXIF", "Exif: " + orientation);
-            } else if (orientation == 8) {
-                matrix.postRotate(270);
-                Log.d("EXIF", "Exif: " + orientation);
+            if (bmp == null) {
+                return filePath;
             }
-            scaledBitmap = Bitmap.createBitmap(scaledBitmap, 0, 0,
-                    scaledBitmap.getWidth(), scaledBitmap.getHeight(), matrix,
-                    true);
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
 
-        if (scaledBitmap == null) {
+            if (bmp.getWidth() != actualWidth || bmp.getHeight() != actualHeight) {
+                scaledBitmap = Bitmap.createScaledBitmap(bmp, actualWidth, actualHeight, true);
+                if (scaledBitmap != bmp) {
+                    bmp.recycle();
+                }
+                bmp = null;
+            } else {
+                scaledBitmap = bmp;
+                bmp = null;
+            }
+
+            // Apply EXIF rotation only when needed so photos appear upright without cropping
+            try {
+                ExifInterface exif = new ExifInterface(filePath);
+                int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                int degrees = 0;
+                if (orientation == ExifInterface.ORIENTATION_ROTATE_90) {
+                    degrees = 90;
+                } else if (orientation == ExifInterface.ORIENTATION_ROTATE_180) {
+                    degrees = 180;
+                } else if (orientation == ExifInterface.ORIENTATION_ROTATE_270) {
+                    degrees = 270;
+                }
+                if (degrees != 0) {
+                    Matrix matrix = new Matrix();
+                    matrix.postRotate(degrees);
+                    Bitmap rotated = Bitmap.createBitmap(
+                            scaledBitmap, 0, 0, scaledBitmap.getWidth(), scaledBitmap.getHeight(), matrix, true);
+                    if (rotated != scaledBitmap) {
+                        scaledBitmap.recycle();
+                    }
+                    scaledBitmap = rotated;
+                }
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+
+            String filename = getFilename(filePath);
+            try (FileOutputStream out = new FileOutputStream(filename)) {
+                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out);
+            } catch (IOException e) {
+                e.printStackTrace();
+                return filePath;
+            }
+
+            return filename;
+        } catch (OutOfMemoryError exception) {
+            exception.printStackTrace();
             return filePath;
+        } finally {
+            if (bmp != null && !bmp.isRecycled()) {
+                bmp.recycle();
+            }
+            if (scaledBitmap != null && !scaledBitmap.isRecycled()) {
+                scaledBitmap.recycle();
+            }
         }
-
-        String filename = getFilename(filePath);
-        try (FileOutputStream out = new FileOutputStream(filename)) {
-            // Write the compressed bitmap at the destination specified by filename.
-            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 91, out);
-        } catch (IOException e) {
-            e.printStackTrace();
-            return filePath;
-        }
-
-        return filename;
-
     }
 
     public String getFilename() {

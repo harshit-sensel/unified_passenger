@@ -208,21 +208,23 @@ public class VehicleInfo extends BaseActivity {
                         dritxt.setVisibility(View.GONE);
                         drieditText.setVisibility(View.GONE);
                         try {
-                            final JSONArray jArr = new JSONArray(result);
                             boolean foundDriver = false;
-                            for (int j = 0; j < jArr.length(); j++) {
-                                JSONObject data = jArr.getJSONObject(j);
-                                String vId = data.optString("VehicleId", data.optString("VehicleID", data.optString("vehicleId", ""))).trim();
+                            if (result != null && result.trim().startsWith("[")) {
+                                final JSONArray jArr = new JSONArray(result);
+                                for (int j = 0; j < jArr.length(); j++) {
+                                    JSONObject data = jArr.getJSONObject(j);
+                                    String vId = data.optString("VehicleId", data.optString("VehicleID", data.optString("vehicleId", ""))).trim();
 
-                                if (vId.length() > 0) {
-                                    String cleanSelected = autoCompleteVehTextView.getText().toString().replaceAll("\\s+", "").toUpperCase();
-                                    String cleanDbVeh = vId.replaceAll("\\s+", "").toUpperCase();
-                                    if (cleanSelected.length() > 0 && cleanSelected.equals(cleanDbVeh)) {
-                                        foundDriver = true;
-                                        String drv = data.optString("Driver", "");
-                                        if (!drv.isEmpty() && !"null".equalsIgnoreCase(drv))
-                                            autoCompleteTextView.setText(drv);
-                                        break;
+                                    if (vId.length() > 0) {
+                                        String cleanSelected = autoCompleteVehTextView.getText().toString().replaceAll("\\s+", "").toUpperCase();
+                                        String cleanDbVeh = vId.replaceAll("\\s+", "").toUpperCase();
+                                        if (cleanSelected.length() > 0 && cleanSelected.equals(cleanDbVeh)) {
+                                            foundDriver = true;
+                                            String drv = data.optString("Driver", "");
+                                            if (!drv.isEmpty() && !"null".equalsIgnoreCase(drv))
+                                                autoCompleteTextView.setText(drv);
+                                            break;
+                                        }
                                     }
                                 }
                             }
